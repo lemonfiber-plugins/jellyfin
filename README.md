@@ -13,7 +13,7 @@ Two services, declared in [`plugin.toml`](plugin.toml).
 | Service | Image | What it is |
 | --- | --- | --- |
 | `jellyfin` | `docker.io/jellyfin/jellyfin`, `10.11.11`, by digest | Jellyfin itself. It answers other services in its own API, which the manifest declares as `native = "jellyfin"`, on port 8096 inside the stack's network. |
-| `jellyfin-adapter` | `ghcr.io/lemonfiber/jellyfin-adapter`, by digest | The adapter. It speaks lemonfiber's `media.serve@1` and `identity.source@1` contracts on port 8080 and asks `jellyfin` for every answer. |
+| `jellyfin-adapter` | `ghcr.io/lemonfiber-plugins/jellyfin`, by digest | The adapter. It speaks lemonfiber's `media.serve@1` and `identity.source@1` contracts on port 8080 and asks `jellyfin` for every answer. |
 
 Neither service publishes a port to the household. `jellyfin` publishes 8095
 on this machine's loopback, the port the bundled Jellyfin is published on, and
@@ -113,9 +113,9 @@ than that moment, and a stop drops the cursor and removes the destination.
 ## Install
 
 ```sh
-git clone https://github.com/lemonfiber/plugin-jellyfin
-lemonfiber plugin install ./plugin-jellyfin --dry-run
-lemonfiber plugin install ./plugin-jellyfin
+git clone https://github.com/lemonfiber-plugins/jellyfin
+lemonfiber plugin install ./jellyfin --dry-run
+lemonfiber plugin install ./jellyfin
 ```
 
 `--dry-run` settles everything a real install settles and writes nothing.
