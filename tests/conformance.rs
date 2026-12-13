@@ -255,7 +255,10 @@ fn the_manifest_names_the_image_and_version_this_crate_publishes() {
     let adapter = adapter();
     assert_eq!(
         text(&adapter, "image"),
-        format!("ghcr.io/lemonfiber/{}", env!("CARGO_PKG_NAME"))
+        format!(
+            "ghcr.io/{}",
+            env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/")
+        )
     );
     let version = manifest()
         .get("plugin")
