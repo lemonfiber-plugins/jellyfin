@@ -16,12 +16,17 @@ pub const UPSTREAM: &str = "Jellyfin";
 
 include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
+const MEDIA_SERVE_MINOR: u32 = 9;
+
 /// What this adapter says it is: the contracts it speaks and the release it supports.
 #[must_use]
 pub fn about() -> About {
     About {
         speaks: vec![
-            lemonfiber_contract::spoken(media::serve::CAPABILITY, media::serve::MAJOR),
+            format!(
+                "{}.{MEDIA_SERVE_MINOR}",
+                lemonfiber_contract::spoken(media::serve::CAPABILITY, media::serve::MAJOR)
+            ),
             lemonfiber_contract::spoken(identity::source::CAPABILITY, identity::source::MAJOR),
         ],
         upstream: UPSTREAM.to_owned(),

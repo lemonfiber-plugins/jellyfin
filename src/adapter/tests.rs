@@ -62,7 +62,7 @@ async fn answered_by(
 #[test]
 fn it_speaks_both_contracts_and_names_the_release_its_recordings_were_taken_from() {
     let said = about();
-    assert_eq!(said.speaks, ["media.serve@1", "identity.source@1"]);
+    assert_eq!(said.speaks, ["media.serve@1.9", "identity.source@1"]);
     assert_eq!(said.upstream, UPSTREAM);
     assert_eq!(
         said.releases

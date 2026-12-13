@@ -169,11 +169,11 @@ async fn every_case_of_every_contract_spoken_is_recorded_and_read_as_the_core_re
     let filing = filing();
     assert_eq!(filing, ["movies", "tv"]);
     let spoken = spoken();
-    assert_eq!(spoken, ["media.serve@1", "identity.source@1"]);
+    assert_eq!(spoken, ["media.serve@1.9", "identity.source@1"]);
     let mut faults = Vec::new();
     for capability in lemonfiber_contract::capabilities::all() {
         let named = lemonfiber_contract::spoken(capability.name, capability.major);
-        if !spoken.contains(&named) {
+        if !lemonfiber_contract::speaks(&spoken, capability.name, capability.major) {
             continue;
         }
         for case in filed(&capability, &filing) {
