@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use super::item::ItemResource;
 use super::Jellyfin;
 use crate::endpoint::form_encoded;
-use crate::shape::{a_device, an_id, Id};
+use crate::shape::{a_code, a_device, an_id, Id};
 use lemonfiber_adapter_kit::picture;
 use lemonfiber_ports::http::{Method, Request};
 use lemonfiber_ports::service::{
@@ -16,6 +16,12 @@ const TICKS: u64 = 10_000_000;
 pub(super) const ABSENT: u16 = 404;
 
 const SIGNS_NONE_IN: [u16; 2] = [401, 403];
+
+const APPROVED_ALREADY: u16 = 500;
+
+const AUTHORIZE: &str = "/QuickConnect/Authorize";
+
+const QUICK_CONNECT_ON: &str = "/QuickConnect/Enabled";
 
 #[derive(serde::Deserialize)]
 struct Pending {
@@ -124,6 +130,10 @@ impl Screening for Jellyfin {
         pictured(self, member, id, which).await
     }
 
+    async fn approve_code(&self, member: &str, code: &str) -> Result<bool, Failure> {
+        approved(self, member, code).await
+    }
+
     async fn sign_out(&self, device: &str) -> Result<(), Failure> {
         if !a_device(device) {
             return Err(self.misshapen("a device"));
@@ -134,6 +144,42 @@ impl Screening for Jellyfin {
             .await?;
         self.endpoint.expect_success(&response)
     }
+}
+
+async fn approved(jellyfin: &Jellyfin, member: &str, code: &str) -> Result<bool, Failure> {
+    if !an_id(member) {
+        return Err(jellyfin.misshapen("an account"));
+    }
+    if !a_code(code) {
+        return Ok(false);
+    }
+    let asked = form_encoded(&[("code", code), ("userId", member)]);
+    let response = jellyfin
+        .as_admin(Method::Post, &format!("{AUTHORIZE}?{asked}"), None)
+        .await?;
+    if matches!(response.status, ABSENT | APPROVED_ALREADY) {
+        return Ok(false);
+    }
+    if SIGNS_NONE_IN.contains(&response.status) && !quick_connect_on(jellyfin).await? {
+        return Err(jellyfin
+            .endpoint
+            .unsupported("Quick Connect is off on this Jellyfin"));
+    }
+    jellyfin.endpoint.decode(
+        &response,
+        "the media server would not say whether it let the device in",
+    )
+}
+
+async fn quick_connect_on(jellyfin: &Jellyfin) -> Result<bool, Failure> {
+    let response = jellyfin
+        .endpoint
+        .send(&jellyfin.request(Method::Get, QUICK_CONNECT_ON, None))
+        .await?;
+    jellyfin.endpoint.decode(
+        &response,
+        "the media server would not say whether Quick Connect is on",
+    )
 }
 
 async fn opened(
@@ -160,11 +206,7 @@ async fn opened(
     )?;
     let asked = form_encoded(&[("code", &pending.code), ("userId", member)]);
     let response = jellyfin
-        .as_admin(
-            Method::Post,
-            &format!("/QuickConnect/Authorize?{asked}"),
-            None,
-        )
+        .as_admin(Method::Post, &format!("{AUTHORIZE}?{asked}"), None)
         .await?;
     let authorised: bool = jellyfin.endpoint.decode(
         &response,

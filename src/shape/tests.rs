@@ -1,4 +1,4 @@
-use super::{a_device, a_key, a_live_stream, an_id, hex};
+use super::{a_code, a_device, a_key, a_live_stream, an_id, hex};
 
 #[test]
 fn an_id_is_thirty_two_hex_digits_with_or_without_its_dashes() {
@@ -76,5 +76,14 @@ fn a_live_stream_is_three_ids_or_two_a_profile_and_two() {
             !a_live_stream(&refused),
             "{refused:?} was taken for a live stream"
         );
+    }
+}
+
+#[test]
+fn a_code_is_one_to_thirty_two_letters_and_digits_and_never_a_query() {
+    assert!(a_code("482913"));
+    assert!(a_code(&"a".repeat(32)));
+    for refused in ["", "48 2913", "48&code=1", &"4".repeat(33)] {
+        assert!(!a_code(refused), "{refused:?} was taken for a code");
     }
 }

@@ -8,6 +8,8 @@ const HEX_DIGITS: usize = 32;
 
 const PROFILE_LONGEST: usize = 32;
 
+const CODE_LONGEST: usize = 32;
+
 /// Whether `id` is shaped like an id Jellyfin files an item or an account under:
 /// thirty-two hex digits, with or without the four dashes, and not all of them zero, the
 /// empty id Jellyfin answers its root folder for.
@@ -57,6 +59,14 @@ pub fn a_device(device: &str) -> bool {
 pub fn a_key(key: &str) -> bool {
     (1..=KEY_LONGEST).contains(&key.len())
         && key.chars().all(|letter| letter.is_ascii_alphanumeric())
+}
+
+/// Whether `code` is shaped like a code a device shows: one to thirty-two letters and
+/// digits.
+#[must_use]
+pub fn a_code(code: &str) -> bool {
+    (1..=CODE_LONGEST).contains(&code.len())
+        && code.chars().all(|letter| letter.is_ascii_alphanumeric())
 }
 
 /// Whether `text` is thirty-two lowercase hex digits, as Jellyfin writes an id with no

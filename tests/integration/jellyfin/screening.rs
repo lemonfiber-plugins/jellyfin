@@ -1,7 +1,7 @@
 use super::{reader, SIGNED_IN};
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{HowFar, Medium, Screening};
+use lemonfiber_ports::service::{Failure, HowFar, Medium, Screening};
 
 fn asked(fake: &Fake) -> Vec<(Method, String)> {
     fake.requests()
@@ -380,4 +380,109 @@ async fn the_empty_id_jellyfin_answers_its_root_folder_for_is_no_title() {
         .await;
     assert_eq!(title.ok(), Some(None));
     assert!(fake.requests().is_empty());
+}
+
+const MEMBER: &str = "a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3";
+
+const AUTHORIZED: &str =
+    "http://127.0.0.1:8096/QuickConnect/Authorize?code=482913&userId=a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3";
+
+#[tokio::test]
+async fn a_code_jellyfin_holds_is_authorised_for_the_members_account_alone() {
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(200, "true"),
+    ]);
+    assert_eq!(
+        reader(&fake).approve_code(MEMBER, "482913").await.ok(),
+        Some(true)
+    );
+    assert_eq!(asked(&fake), vec![(Method::Post, AUTHORIZED.to_owned())]);
+}
+
+#[tokio::test]
+async fn a_code_jellyfin_does_not_hold_or_authorised_already_is_answered_not_approved() {
+    for status in [404, 500] {
+        let fake = Fake::in_turn(vec![
+            Answer::reply(200, SIGNED_IN),
+            Answer::reply(status, "Error processing request."),
+        ]);
+        assert_eq!(
+            reader(&fake).approve_code(MEMBER, "482913").await.ok(),
+            Some(false),
+            "{status}"
+        );
+        assert_eq!(asked(&fake), vec![(Method::Post, AUTHORIZED.to_owned())]);
+    }
+}
+
+#[tokio::test]
+async fn a_code_shaped_like_none_a_device_shows_is_answered_not_approved_unasked() {
+    for code in ["", "48 2913", "48&2913", &"4".repeat(33)] {
+        let fake = Fake::in_turn(vec![]);
+        assert_eq!(
+            reader(&fake).approve_code(MEMBER, code).await.ok(),
+            Some(false),
+            "{code}"
+        );
+        assert!(fake.requests().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn an_account_shaped_like_none_jellyfin_holds_is_refused_unasked() {
+    let fake = Fake::in_turn(vec![]);
+    assert!(matches!(
+        reader(&fake).approve_code("ana", "482913").await,
+        Err(Failure::Refused { .. })
+    ));
+    assert!(fake.requests().is_empty());
+}
+
+#[tokio::test]
+async fn quick_connect_switched_off_is_answered_unsupported() {
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(401, r#""Quick connect is disabled""#),
+        Answer::reply(200, "false"),
+    ]);
+    assert!(matches!(
+        reader(&fake).approve_code(MEMBER, "482913").await,
+        Err(Failure::Unsupported { ref detail, .. }) if detail.contains("Quick Connect is off")
+    ));
+    assert_eq!(
+        asked(&fake),
+        vec![
+            (Method::Post, AUTHORIZED.to_owned()),
+            (
+                Method::Get,
+                "http://127.0.0.1:8096/QuickConnect/Enabled".to_owned()
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_while_quick_connect_is_on_is_the_credentials() {
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(401, ""),
+        Answer::reply(200, "true"),
+    ]);
+    assert!(matches!(
+        reader(&fake).approve_code(MEMBER, "482913").await,
+        Err(Failure::Unauthorised { .. })
+    ));
+}
+
+#[tokio::test]
+async fn an_answer_that_is_not_a_yes_or_no_is_a_failure() {
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(200, "maybe"),
+    ]);
+    assert!(matches!(
+        reader(&fake).approve_code(MEMBER, "482913").await,
+        Err(Failure::Refused { .. })
+    ));
 }
