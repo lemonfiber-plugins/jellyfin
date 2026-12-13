@@ -1,4 +1,4 @@
-# Task runner for lemonfiber/plugin-jellyfin. `just` with no argument lists these.
+# Task runner for lemonfiber-plugins/jellyfin. `just` with no argument lists these.
 default:
     @just --list
 
