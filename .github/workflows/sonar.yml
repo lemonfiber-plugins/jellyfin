@@ -13,7 +13,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: lemonfiber/spec/.github/workflows/sonar-gate.yml@9336e7760d7f8cdec1ef7a3a41c5ae966bc2827a # v1.0.199
+    uses: lemonfiber/spec/.github/workflows/sonar-gate.yml@eb6659ee5e5b57527de22eee3b51fe1b2b08bddc # v1.0.200
     with:
       allowed-open: 0
     secrets:
