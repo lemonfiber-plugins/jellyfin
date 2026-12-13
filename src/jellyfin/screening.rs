@@ -17,8 +17,6 @@ pub(super) const ABSENT: u16 = 404;
 
 const SIGNS_NONE_IN: [u16; 2] = [401, 403];
 
-const APPROVED_ALREADY: u16 = 500;
-
 const AUTHORIZE: &str = "/QuickConnect/Authorize";
 
 const QUICK_CONNECT_ON: &str = "/QuickConnect/Enabled";
@@ -157,7 +155,7 @@ async fn approved(jellyfin: &Jellyfin, member: &str, code: &str) -> Result<bool,
     let response = jellyfin
         .as_admin(Method::Post, &format!("{AUTHORIZE}?{asked}"), None)
         .await?;
-    if matches!(response.status, ABSENT | APPROVED_ALREADY) {
+    if response.status == ABSENT {
         return Ok(false);
     }
     if SIGNS_NONE_IN.contains(&response.status) && !quick_connect_on(jellyfin).await? {

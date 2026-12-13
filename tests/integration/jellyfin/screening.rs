@@ -401,16 +401,30 @@ async fn a_code_jellyfin_holds_is_authorised_for_the_members_account_alone() {
 }
 
 #[tokio::test]
-async fn a_code_jellyfin_does_not_hold_or_authorised_already_is_answered_not_approved() {
-    for status in [404, 500] {
+async fn a_code_jellyfin_does_not_hold_or_let_lapse_is_answered_not_approved() {
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(404, "Error processing request."),
+    ]);
+    assert_eq!(
+        reader(&fake).approve_code(MEMBER, "482913").await.ok(),
+        Some(false)
+    );
+    assert_eq!(asked(&fake), vec![(Method::Post, AUTHORIZED.to_owned())]);
+}
+
+#[tokio::test]
+async fn a_server_error_is_a_failure_whether_the_code_was_authorised_already_or_jellyfin_is_broken()
+{
+    for body in ["Error processing request.", "upstream connect error"] {
         let fake = Fake::in_turn(vec![
             Answer::reply(200, SIGNED_IN),
-            Answer::reply(status, "Error processing request."),
+            Answer::reply(500, body),
         ]);
-        assert_eq!(
-            reader(&fake).approve_code(MEMBER, "482913").await.ok(),
-            Some(false),
-            "{status}"
+        let answered = reader(&fake).approve_code(MEMBER, "482913").await;
+        assert!(
+            matches!(answered, Err(Failure::Refused { ref detail, .. }) if detail.contains("HTTP 500")),
+            "{body}: {answered:?}"
         );
         assert_eq!(asked(&fake), vec![(Method::Post, AUTHORIZED.to_owned())]);
     }
