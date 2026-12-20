@@ -8,7 +8,7 @@ use lemonfiber_ports::service::{Failure, FiledAt, Furnished, Furnishing};
 use serde::Deserialize;
 
 use super::Jellyfin;
-use crate::endpoint::form_encoded;
+use lemonfiber_adapter_kit::endpoint::form_encoded;
 
 const LIBRARIES: &str = "/Library/VirtualFolders";
 

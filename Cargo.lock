@@ -663,10 +663,8 @@ version = "0.19.2"
 dependencies = [
  "async-trait",
  "axum",
- "form_urlencoded",
  "lemonfiber-adapter-kit",
  "lemonfiber-contract",
- "lemonfiber-error",
  "lemonfiber-fixtures",
  "lemonfiber-pinned",
  "lemonfiber-plugin",

@@ -270,7 +270,6 @@ async fn the_recounting_kit_answers_events_through_its_recounter() {
         "key".to_owned(),
         Arc::clone(&jellyfin),
         dir.path(),
-        "http://jellyfin-adapter:8080",
         Arc::new(lemonfiber_ports::narration::Silent),
     );
     assert_eq!(

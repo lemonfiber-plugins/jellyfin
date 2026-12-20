@@ -3,13 +3,13 @@
 
 use std::sync::Arc;
 
-use lemonfiber_ports::http::{Http, Method, Request, Response};
+use lemonfiber_adapter_kit::endpoint::Endpoint;
+use lemonfiber_ports::http::{Fetched, Http, Method, Request, Response, JSON};
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::Failure;
 use serde::Deserialize;
 
 use crate::credential::{Credential, Holding};
-use crate::endpoint::Endpoint;
 
 mod configured;
 mod cors;
@@ -71,6 +71,7 @@ fn carried(request: &Request, token: &str) -> Request {
 /// supplies.
 pub struct Jellyfin {
     endpoint: Endpoint,
+    http: Arc<dyn Http>,
     held: Arc<dyn Holding>,
     sessions: Sessions,
     internal_tls: Option<lemonfiber_pinned::Https>,
@@ -84,7 +85,8 @@ impl Jellyfin {
         let base = base.into();
         Self {
             internal_tls: encrypting::internal_tls(&base),
-            endpoint: Endpoint::new(http, base, SERVICE),
+            endpoint: Endpoint::new(Arc::clone(&http), base, SERVICE),
+            http,
             held,
             sessions: Sessions::default(),
             recounter: std::sync::OnceLock::new(),
@@ -117,7 +119,27 @@ impl Jellyfin {
     }
 
     fn request(&self, method: Method, path: &str, body: Option<String>) -> Request {
-        self.endpoint.json_request(method, path, body)
+        Request {
+            method,
+            url: self.endpoint.url(path),
+            headers: body
+                .as_ref()
+                .map(|_| ("Content-Type".to_owned(), JSON.to_owned()))
+                .into_iter()
+                .collect(),
+            body,
+            pinned: None,
+            deadline: None,
+        }
+    }
+
+    async fn fetch(&self, request: &Request, most: usize) -> Result<Fetched, Failure> {
+        self.http
+            .fetch(request, most)
+            .await
+            .map_err(|_| Failure::Unavailable {
+                service: SERVICE.to_owned(),
+            })
     }
 
     fn credential(&self) -> Result<Credential, Failure> {
@@ -169,6 +191,13 @@ impl Jellyfin {
     fn misshapen(&self, what: &str) -> Failure {
         self.endpoint
             .refused(&format!("that is not {what} Jellyfin could hold"))
+    }
+
+    fn unsupported(detail: &str) -> Failure {
+        Failure::Unsupported {
+            service: SERVICE.to_owned(),
+            detail: detail.to_owned(),
+        }
     }
 }
 

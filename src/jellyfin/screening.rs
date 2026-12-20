@@ -2,8 +2,8 @@ use async_trait::async_trait;
 
 use super::item::ItemResource;
 use super::Jellyfin;
-use crate::endpoint::form_encoded;
 use crate::shape::{a_code, a_device, an_id, Id};
+use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_adapter_kit::picture;
 use lemonfiber_ports::http::{Method, Request};
 use lemonfiber_ports::service::{
@@ -159,9 +159,9 @@ async fn approved(jellyfin: &Jellyfin, member: &str, code: &str) -> Result<bool,
         return Ok(false);
     }
     if SIGNS_NONE_IN.contains(&response.status) && !quick_connect_on(jellyfin).await? {
-        return Err(jellyfin
-            .endpoint
-            .unsupported("Quick Connect is off on this Jellyfin"));
+        return Err(Jellyfin::unsupported(
+            "Quick Connect is off on this Jellyfin",
+        ));
     }
     jellyfin.endpoint.decode(
         &response,
@@ -263,7 +263,7 @@ async fn pictured(
         return Ok(None);
     }
     let request = jellyfin.request(Method::Get, &pictured_at(id, which), None);
-    let fetched = jellyfin.endpoint.fetch(&request, PICTURE_MOST).await?;
+    let fetched = jellyfin.fetch(&request, PICTURE_MOST).await?;
     if fetched.status == ABSENT {
         return Ok(None);
     }

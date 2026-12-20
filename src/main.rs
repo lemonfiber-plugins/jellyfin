@@ -3,15 +3,16 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use jellyfin_adapter::adapter::ADDRESS;
 use jellyfin_adapter::credential::Upstream;
 use jellyfin_adapter::jellyfin::Jellyfin;
-use jellyfin_adapter::settings::{asked, Asked, Settings};
-use jellyfin_adapter::web::Web;
+use lemonfiber_adapter_kit::settings::{asked, Asked, Settings};
+use lemonfiber_adapter_kit::web::Web;
 use lemonfiber_contract::adapter::about_path;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let outcome = match asked(std::env::args().skip(1)) {
+    let outcome = match asked(std::env::args().skip(1), ADDRESS) {
         Ok(Asked::Serve(settings)) => serve(&settings).await,
         Ok(Asked::Health(settings)) => health(&settings).await,
         Err(why) => Err(why),
@@ -46,7 +47,6 @@ async fn serve(settings: &Settings) -> Result<(), String> {
             key,
             Arc::new(jellyfin),
             &settings.configuration,
-            &settings.reached_at,
             Arc::new(Logged),
         ),
         listener,

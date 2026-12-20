@@ -4,8 +4,8 @@ use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Astray, Dated, Failure};
 
 use super::{carrying, Jellyfin, AUTHORIZATION_HEADER};
-use crate::endpoint::form_encoded;
 use crate::shape::a_key;
+use lemonfiber_adapter_kit::endpoint::form_encoded;
 
 const KEYS: &str = "/Auth/Keys";
 
@@ -33,8 +33,8 @@ pub(super) async fn dated(jellyfin: &Jellyfin, app: &str) -> Result<Vec<Dated>, 
 const HELD_ITSELF: &str = "Jellyfin holds its own accounts, so no outside service lists it";
 
 /// Jellyfin's answer to an ask of the outside service that holds its accounts: none does.
-pub(super) fn held_itself(jellyfin: &Jellyfin) -> Failure {
-    jellyfin.endpoint.unsupported(HELD_ITSELF)
+pub(super) fn held_itself() -> Failure {
+    Jellyfin::unsupported(HELD_ITSELF)
 }
 
 pub(super) async fn astray(jellyfin: &Jellyfin, app: &str) -> Result<Vec<Astray>, Failure> {

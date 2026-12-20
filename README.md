@@ -100,8 +100,6 @@ watches.
 
 The adapter never installs the Webhook plugin. The first ask sends nothing older
 than that moment, and a stop drops the cursor and removes the destination.
-`--reached-at` names where Jellyfin reaches the adapter, if not at
-`http://jellyfin-adapter:8080`.
 
 ## What it needs
 

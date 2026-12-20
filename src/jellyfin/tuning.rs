@@ -2,8 +2,8 @@ use async_trait::async_trait;
 
 use super::declared::{LIVE_STREAM_PARAMETER, SOURCE_PARAMETER};
 use super::Jellyfin;
-use crate::endpoint::form_encoded;
 use crate::shape::{a_live_stream, hex, Id};
+use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::instant::HOUR;
 use lemonfiber_ports::service::{
