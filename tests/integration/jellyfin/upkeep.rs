@@ -84,7 +84,9 @@ async fn a_listing_without_the_seasons_counted_is_refused_rather_than_read_as_no
     ]);
     assert!(matches!(
         reader(&fake).series_held(50).await,
-        Err(Failure::Refused { ref detail, .. }) if detail.contains("ChildCount")
+        Err(Failure::Refused { ref detail, .. })
+            if detail.starts_with("the series the library holds could not be read")
+                && detail.contains("not in the shape expected")
     ));
 }
 
