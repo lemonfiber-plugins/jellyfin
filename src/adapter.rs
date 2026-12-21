@@ -11,6 +11,12 @@ use lemonfiber_ports::narration::Narrator;
 
 use crate::jellyfin::{Happenings, Jellyfin, SERVICE};
 
+/// Where Jellyfin answers, by its service id and the port it listens on.
+pub const ADDRESS: &str = "http://jellyfin:8096";
+
+/// Where Jellyfin reaches the adapter, by its service id and the port it listens on.
+pub const REACHED_AT: &str = "http://jellyfin-adapter:8080";
+
 /// The upstream this adapter fronts, as its project names itself.
 pub const UPSTREAM: &str = "Jellyfin";
 
@@ -45,13 +51,12 @@ pub fn kit(key: String, jellyfin: Arc<Jellyfin>) -> Kit {
 
 /// Both contracts, served from `jellyfin` under `key`, telling the core what happened
 /// with its cursor kept beneath `configuration` and what it says said to `narrator`,
-/// and pushed to by Jellyfin at `reached_at` where its Webhook plugin is installed.
+/// and pushed to by Jellyfin at [`REACHED_AT`] where its Webhook plugin is installed.
 #[must_use]
 pub fn recounting_kit(
     key: String,
     jellyfin: Arc<Jellyfin>,
     configuration: &Path,
-    reached_at: &str,
     narrator: Arc<dyn Narrator>,
 ) -> Kit {
     let happenings = Arc::new(Happenings(Arc::downgrade(&jellyfin)));
@@ -61,7 +66,7 @@ pub fn recounting_kit(
         Arc::clone(&happenings) as Arc<dyn History>,
         narrator,
     )
-    .pushed_through(happenings, reached_at);
+    .pushed_through(happenings, REACHED_AT);
     jellyfin.recounted_by(recounter.clone());
     serving(Kit::new(key, about()).recounted_by(recounter), jellyfin)
 }

@@ -5,8 +5,8 @@ mod shelf;
 use async_trait::async_trait;
 
 use super::{item_type, Jellyfin};
-use crate::endpoint::form_encoded;
 use crate::shape::{a_device, a_key, an_id};
+use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{
@@ -182,11 +182,11 @@ impl Household for Jellyfin {
     }
 
     async fn sign_in_by_code(&self, _device: &str) -> Result<SignInCode, Failure> {
-        Err(self.endpoint.unsupported(OWN_ACCOUNTS))
+        Err(Self::unsupported(OWN_ACCOUNTS))
     }
 
     async fn signed_by_code(&self, _id: &str) -> Result<Option<Signed>, Failure> {
-        Err(self.endpoint.unsupported(OWN_ACCOUNTS))
+        Err(Self::unsupported(OWN_ACCOUNTS))
     }
 
     async fn invite(&self, name: &str) -> Result<Member, Failure> {

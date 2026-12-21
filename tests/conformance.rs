@@ -268,7 +268,7 @@ fn the_manifest_names_the_image_and_version_this_crate_publishes() {
     assert_eq!(version, env!("CARGO_PKG_VERSION"));
     assert_eq!(
         adapter.get("listens").and_then(toml::Value::as_integer),
-        jellyfin_adapter::settings::LISTEN
+        lemonfiber_adapter_kit::settings::LISTEN
             .rsplit_once(':')
             .and_then(|(_, port)| port.parse().ok())
     );

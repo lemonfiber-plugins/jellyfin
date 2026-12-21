@@ -62,10 +62,10 @@ impl AppKeys for Jellyfin {
     }
 
     async fn account(&self, _app: &str) -> Result<OutsideAccount, Failure> {
-        Err(keys::held_itself(self))
+        Err(keys::held_itself())
     }
 
     async fn listed_as(&self) -> Result<OutsideServer, Failure> {
-        Err(keys::held_itself(self))
+        Err(keys::held_itself())
     }
 }

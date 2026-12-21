@@ -2,7 +2,7 @@ use async_trait::async_trait;
 
 use super::item::EPISODE;
 use super::{item_type, Jellyfin};
-use crate::endpoint::form_encoded;
+use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{Failure, SeriesHeld, Upkeep};
