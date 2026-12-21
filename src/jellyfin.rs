@@ -3,13 +3,12 @@
 
 use std::sync::Arc;
 
-use lemonfiber_adapter_kit::endpoint::Endpoint;
-use lemonfiber_ports::http::{Fetched, Http, Method, Request, Response, JSON};
-use lemonfiber_ports::media::Kind;
-use lemonfiber_ports::service::Failure;
-use serde::Deserialize;
+use adapter_kit_jellyfin::client::{Dialect, Server};
+use lemonfiber_ports::http::Http;
 
-use crate::credential::{Credential, Holding};
+use crate::credential::Holding;
+
+pub(crate) use adapter_kit_jellyfin::client::{item_type, moment};
 
 mod configured;
 mod cors;
@@ -24,58 +23,67 @@ mod proxies;
 mod recounting;
 mod screening;
 mod serving;
-mod sessions;
 mod setup;
 mod tuning;
 mod upkeep;
 
 pub use recounting::Happenings;
-pub use sessions::Sessions;
 
 /// What every failure is blamed on.
 pub const SERVICE: &str = "jellyfin";
 
-const AUTHORIZATION: &str =
-    r#"MediaBrowser Client="lemonfiber", Device="lemonfiber", DeviceId="lemonfiber", Version="1""#;
-
 const AUTHORIZATION_HEADER: &str = "Authorization";
-
-const PUBLIC_INFO: &str = "/System/Info/Public";
 
 const STARTED: &str = "StartupWizardCompleted";
 
-/// A moment Jellyfin wrote, where it wrote one that reads as an instant: its `0001-01-01`
-/// for never, and text that names no instant, read as none.
-pub(crate) fn moment<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<lemonfiber_ports::Instant>, D::Error> {
-    Ok(Option::<String>::deserialize(deserializer)?
-        .as_deref()
-        .and_then(lemonfiber_ports::Instant::from_service_text)
-        .filter(|at| at.seconds() > 0))
+/// What Jellyfin says in words of its own: a session's token and a sign-in's device in
+/// the `MediaBrowser` scheme of its `Authorization` header, and that it answers once its
+/// public information says whether its first run is done.
+pub struct Speaking;
+
+impl Dialect for Speaking {
+    const SERVICE: &str = SERVICE;
+    const NAME: &str = "Jellyfin";
+    const SIGNING_IN_HEADER: &str = AUTHORIZATION_HEADER;
+    const TOKEN_HEADER: &str = AUTHORIZATION_HEADER;
+
+    fn signing_in(device: &str) -> String {
+        format!(
+            r#"MediaBrowser Client="lemonfiber", Device="lemonfiber", DeviceId="{device}", Version="1""#
+        )
+    }
+
+    fn carrying(token: &str) -> String {
+        format!(r#"MediaBrowser Token="{token}""#)
+    }
+
+    fn an_account(_id: &str) -> bool {
+        true
+    }
+
+    fn answering(body: &str) -> bool {
+        serde_json::from_str::<serde_json::Value>(body)
+            .is_ok_and(|info| info.get(STARTED).is_some_and(serde_json::Value::is_boolean))
+    }
 }
 
-fn carrying(token: &str) -> String {
-    format!(r#"MediaBrowser Token="{token}""#)
-}
-
-fn carried(request: &Request, token: &str) -> Request {
-    let mut carried = request.clone();
-    carried
-        .headers
-        .push((AUTHORIZATION_HEADER.to_owned(), carrying(token)));
-    carried
-}
+/// The family's client, speaking Jellyfin's words.
+type Family = Server<Speaking>;
 
 /// A client for one Jellyfin, signing in as the administrator whose credential `held`
-/// supplies.
+/// supplies: the family's client, with what Jellyfin alone keeps beside it.
 pub struct Jellyfin {
-    endpoint: Endpoint,
-    http: Arc<dyn Http>,
-    held: Arc<dyn Holding>,
-    sessions: Sessions,
+    server: Family,
     internal_tls: Option<lemonfiber_pinned::Https>,
     recounter: std::sync::OnceLock<lemonfiber_adapter_kit::recounting::Recounter>,
+}
+
+impl std::ops::Deref for Jellyfin {
+    type Target = Family;
+
+    fn deref(&self) -> &Family {
+        &self.server
+    }
 }
 
 impl Jellyfin {
@@ -85,10 +93,7 @@ impl Jellyfin {
         let base = base.into();
         Self {
             internal_tls: encrypting::internal_tls(&base),
-            endpoint: Endpoint::new(Arc::clone(&http), base, SERVICE),
-            http,
-            held,
-            sessions: Sessions::default(),
+            server: Server::new(http, base, held),
             recounter: std::sync::OnceLock::new(),
         }
     }
@@ -101,123 +106,5 @@ impl Jellyfin {
             internal_tls: Some(at),
             ..self
         }
-    }
-
-    /// Whether Jellyfin itself answers its public information, saying whether its first
-    /// run is done. The server Jellyfin answers with while it is still starting says
-    /// neither, and is not taken for it.
-    pub async fn answers(&self) -> bool {
-        self.endpoint
-            .send(&self.request(Method::Get, PUBLIC_INFO, None))
-            .await
-            .is_ok_and(|response| {
-                response.is_success()
-                    && serde_json::from_str::<serde_json::Value>(&response.body).is_ok_and(|info| {
-                        info.get(STARTED).is_some_and(serde_json::Value::is_boolean)
-                    })
-            })
-    }
-
-    fn request(&self, method: Method, path: &str, body: Option<String>) -> Request {
-        Request {
-            method,
-            url: self.endpoint.url(path),
-            headers: body
-                .as_ref()
-                .map(|_| ("Content-Type".to_owned(), JSON.to_owned()))
-                .into_iter()
-                .collect(),
-            body,
-            pinned: None,
-            deadline: None,
-        }
-    }
-
-    async fn fetch(&self, request: &Request, most: usize) -> Result<Fetched, Failure> {
-        self.http
-            .fetch(request, most)
-            .await
-            .map_err(|_| Failure::Unavailable {
-                service: SERVICE.to_owned(),
-            })
-    }
-
-    fn credential(&self) -> Result<Credential, Failure> {
-        self.held.credential().map_err(|why| {
-            self.endpoint.refused(&format!(
-                "this adapter holds no credential for Jellyfin: {why}"
-            ))
-        })
-    }
-
-    async fn as_admin(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<String>,
-    ) -> Result<Response, Failure> {
-        let credential = self.credential()?;
-        let request = self.request(method, path, body);
-        if let Some(token) = self.sessions.held(&credential) {
-            let response = self.endpoint.send(&carried(&request, &token)).await?;
-            if !matches!(response.status, 401 | 403) {
-                return Ok(response);
-            }
-            self.sessions.forget(&credential);
-        }
-        let token = self.signed_in(&credential).await?.access_token;
-        self.sessions.keep(&credential, &token);
-        self.endpoint.send(&carried(&request, &token)).await
-    }
-
-    async fn signed_in(&self, credential: &Credential) -> Result<Session, Failure> {
-        let body =
-            serde_json::json!({ "Username": credential.username, "Pw": credential.password })
-                .to_string();
-        let mut request = self.request(Method::Post, "/Users/AuthenticateByName", Some(body));
-        request
-            .headers
-            .push((AUTHORIZATION_HEADER.to_owned(), AUTHORIZATION.to_owned()));
-        let response = self.endpoint.send(&request).await?;
-        let session: Session = self
-            .endpoint
-            .decode(&response, "the sign-in was not accepted")?;
-        if session.access_token.is_empty() {
-            return Err(self.endpoint.refused("the sign-in opened no session"));
-        }
-        Ok(session)
-    }
-
-    fn misshapen(&self, what: &str) -> Failure {
-        self.endpoint
-            .refused(&format!("that is not {what} Jellyfin could hold"))
-    }
-
-    fn unsupported(detail: &str) -> Failure {
-        Failure::Unsupported {
-            service: SERVICE.to_owned(),
-            detail: detail.to_owned(),
-        }
-    }
-}
-
-#[derive(Deserialize)]
-struct Session {
-    #[serde(rename = "AccessToken", default)]
-    access_token: String,
-    #[serde(rename = "User", default)]
-    user: SessionUser,
-}
-
-#[derive(Deserialize, Default)]
-struct SessionUser {
-    #[serde(rename = "Id", default)]
-    id: String,
-}
-
-const fn item_type(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Tv => "Series",
-        Kind::Movies => "Movie",
     }
 }

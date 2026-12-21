@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 
 use super::screening::{picture_path, ABSENT};
-use super::{carrying, Jellyfin, AUTHORIZATION_HEADER};
+use super::{Jellyfin, Speaking, AUTHORIZATION_HEADER};
+use adapter_kit_jellyfin::client::Dialect;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
     Addressee, Answers, BytePath, Declared, Declaring, Failure, Held, LivePath, Locations, Naming,
@@ -133,7 +134,7 @@ fn declared() -> Declared {
         token: Token {
             presented: Presentation::Header {
                 name: AUTHORIZATION_HEADER.to_owned(),
-                value: carrying(TOKEN),
+                value: Speaking::carrying(TOKEN),
             },
             shape: HEX.to_owned(),
             parameters: TOKEN_PARAMETERS.map(str::to_owned).to_vec(),

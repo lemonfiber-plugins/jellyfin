@@ -20,14 +20,14 @@ pub(super) async fn allow_only(jellyfin: &Jellyfin, origin: &str) -> Result<(), 
 pub(super) async fn allow_origins(jellyfin: &Jellyfin, origins: &[String]) -> Result<(), Failure> {
     if origins.is_empty() {
         return Err(jellyfin
-            .endpoint
+            .endpoint()
             .refused("an allow-list of no origin would let every browser in"));
     }
     if let Some(origin) = origins
         .iter()
         .find(|origin| origin.trim().is_empty() || origin.contains('*'))
     {
-        return Err(jellyfin.endpoint.refused(&format!(
+        return Err(jellyfin.endpoint().refused(&format!(
             "{origin:?} is not an origin the allow-list may be written as"
         )));
     }

@@ -55,11 +55,11 @@ fn served(settings: &Value, path: &str) -> bool {
 async fn serve_tls(jellyfin: &Jellyfin, path: &str, pin: &str) -> Result<Applied, Failure> {
     if path.trim().is_empty() {
         return Err(jellyfin
-            .endpoint
+            .endpoint()
             .refused("no certificate path was given to serve the internal TLS port with"));
     }
     if !pinned(pin) {
-        return Err(jellyfin.endpoint.refused(&format!(
+        return Err(jellyfin.endpoint().refused(&format!(
             "{pin:?} is not a certificate's SHA-256 in lower-case hexadecimal"
         )));
     }
@@ -77,7 +77,7 @@ async fn serve_tls(jellyfin: &Jellyfin, path: &str, pin: &str) -> Result<Applied
     }
     let Some(fields) = settings.as_object_mut() else {
         return Err(jellyfin
-            .endpoint
+            .endpoint()
             .refused(&format!("{WHAT} are not an object")));
     };
     for (field, value) in serving(path) {
@@ -86,9 +86,9 @@ async fn serve_tls(jellyfin: &Jellyfin, path: &str, pin: &str) -> Result<Applied
     let response = jellyfin
         .as_admin(Method::Post, &network(), Some(settings.to_string()))
         .await?;
-    jellyfin.endpoint.expect_success(&response)?;
+    jellyfin.endpoint().expect_success(&response)?;
     if !served(&document(jellyfin, &network(), WHAT).await?, path) {
-        return Err(jellyfin.endpoint.refused(&format!(
+        return Err(jellyfin.endpoint().refused(&format!(
             "{WHAT} were written to serve the internal TLS port with {path} and read back otherwise"
         )));
     }

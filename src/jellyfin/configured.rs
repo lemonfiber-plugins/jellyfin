@@ -28,7 +28,7 @@ impl Listed {
     ) -> Result<(), Failure> {
         let mut document = self.document(jellyfin).await?;
         let Some(fields) = document.as_object_mut() else {
-            return Err(jellyfin.endpoint.refused(&format!(
+            return Err(jellyfin.endpoint().refused(&format!(
                 "the document holding {} is not an object",
                 self.what
             )));
@@ -37,10 +37,10 @@ impl Listed {
         let response = jellyfin
             .as_admin(Method::Post, self.document, Some(document.to_string()))
             .await?;
-        jellyfin.endpoint.expect_success(&response)?;
+        jellyfin.endpoint().expect_success(&response)?;
         let kept = self.read(jellyfin).await?;
         if kept != entries {
-            return Err(jellyfin.endpoint.refused(&format!(
+            return Err(jellyfin.endpoint().refused(&format!(
                 "{} was written as {entries:?} and reads back as {kept:?}",
                 self.what
             )));
@@ -75,7 +75,7 @@ pub(super) async fn document(
     what: &str,
 ) -> Result<serde_json::Value, Failure> {
     let response = jellyfin.as_admin(Method::Get, path, None).await?;
-    jellyfin.endpoint.decode(
+    jellyfin.endpoint().decode(
         &response,
         &format!("the document holding {what} could not be read"),
     )

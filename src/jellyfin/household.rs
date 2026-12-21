@@ -1,21 +1,20 @@
-mod playing;
 mod policy;
 mod shelf;
 
 use async_trait::async_trait;
 
-use super::{item_type, Jellyfin};
+use super::{item_type, Family, Jellyfin, Speaking};
 use crate::shape::{a_device, a_key, an_id};
+use adapter_kit_jellyfin::client::{Dialect, SIGN_IN};
+use adapter_kit_jellyfin::playing::{self, SESSIONS};
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{
-    Access, Allowed, Certificate, Failure, Household, Invited, Item, Medium, Member, NamedLibrary,
+    Access, Allowed, Certificate, Failure, Household, Invited, Item, Member, NamedLibrary,
     Playback, Session, SignInCode, Signed, Unrated,
 };
 use lemonfiber_ports::Instant;
-
-const SESSIONS: &str = "/Sessions";
 
 /// Why no member signs in by a code another service issues: Jellyfin holds its accounts
 /// itself.
@@ -163,7 +162,7 @@ impl Household for Jellyfin {
     async fn household(&self) -> Result<Vec<Member>, Failure> {
         let response = self.as_admin(Method::Get, "/Users", None).await?;
         let held: Vec<UserResource> = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the household's accounts could not be read")?;
         Ok(held.into_iter().map(UserResource::member).collect())
     }
@@ -182,11 +181,11 @@ impl Household for Jellyfin {
     }
 
     async fn sign_in_by_code(&self, _device: &str) -> Result<SignInCode, Failure> {
-        Err(Self::unsupported(OWN_ACCOUNTS))
+        Err(Family::unsupported(OWN_ACCOUNTS))
     }
 
     async fn signed_by_code(&self, _id: &str) -> Result<Option<Signed>, Failure> {
-        Err(Self::unsupported(OWN_ACCOUNTS))
+        Err(Family::unsupported(OWN_ACCOUNTS))
     }
 
     async fn invite(&self, name: &str) -> Result<Member, Failure> {
@@ -195,7 +194,7 @@ impl Household for Jellyfin {
             .as_admin(Method::Post, "/Users/New", Some(body))
             .await?;
         let made: UserResource = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the account could not be read back")?;
         Ok(made.member())
     }
@@ -212,7 +211,7 @@ impl Household for Jellyfin {
         let response = self
             .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 
     async fn withdraw(&self, id: &str) -> Result<(), Failure> {
@@ -222,7 +221,7 @@ impl Household for Jellyfin {
         let response = self
             .as_admin(Method::Delete, &format!("/Users/{id}"), None)
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 
     async fn when_invited(&self, since: Instant) -> Result<Vec<Invited>, Failure> {
@@ -233,7 +232,7 @@ impl Household for Jellyfin {
         let asked = form_encoded(&[("minDate", &since), ("limit", &AT_ONCE.to_string())]);
         let path = format!("/System/ActivityLog/Entries?{asked}");
         let response = self.as_admin(Method::Get, &path, None).await?;
-        let recorded: ActivityResource = self.endpoint.decode(
+        let recorded: ActivityResource = self.endpoint().decode(
             &response,
             "what the media server recorded could not be read",
         )?;
@@ -254,7 +253,7 @@ impl Household for Jellyfin {
     async fn ratings(&self) -> Result<Vec<Certificate>, Failure> {
         let response = self.as_admin(Method::Get, RATINGS, None).await?;
         let held: Vec<RatingResource> = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the server's own ratings could not be read")?;
         Ok(held
             .into_iter()
@@ -293,7 +292,7 @@ impl Household for Jellyfin {
     async fn sessions(&self, member: &str) -> Result<Vec<Session>, Failure> {
         let response = self.as_admin(Method::Get, SESSIONS, None).await?;
         let listed: Vec<SessionResource> = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the media server's sessions could not be read")?;
         Ok(listed
             .into_iter()
@@ -311,7 +310,7 @@ impl Household for Jellyfin {
         let response = self
             .as_admin(Method::Get, "/QuickConnect/Enabled", None)
             .await?;
-        self.endpoint.decode(
+        self.endpoint().decode(
             &response,
             "the media server would not say whether it signs devices in by code",
         )
@@ -322,7 +321,7 @@ impl Household for Jellyfin {
             .as_admin(Method::Get, "/Library/MediaFolders", None)
             .await?;
         let held: FoldersResource = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the server's libraries could not be read")?;
         Ok(held
             .items
@@ -342,15 +341,15 @@ async fn standing(jellyfin: &Jellyfin, signed: &Signed) -> Result<bool, Failure>
     let mut request = jellyfin.request(Method::Get, "/Users/Me", None);
     request.headers.push((
         super::AUTHORIZATION_HEADER.to_owned(),
-        super::carrying(&signed.token),
+        Speaking::carrying(&signed.token),
     ));
-    let response = jellyfin.endpoint.send(&request).await?;
+    let response = jellyfin.endpoint().send(&request).await?;
 
     if response.status == WITHDRAWN {
         return Ok(false);
     }
 
-    let held: UserResource = jellyfin.endpoint.decode(
+    let held: UserResource = jellyfin.endpoint().decode(
         &response,
         "whether the account still stands could not be read",
     )?;
@@ -372,21 +371,19 @@ async fn whoever(
         return Err(jellyfin.misshapen("a device"));
     }
     let body = serde_json::json!({ "Username": name, "Pw": password }).to_string();
-    let mut request = jellyfin.request(Method::Post, "/Users/AuthenticateByName", Some(body));
+    let mut request = jellyfin.request(Method::Post, SIGN_IN, Some(body));
     request.headers.push((
-        super::AUTHORIZATION_HEADER.to_owned(),
-        format!(
-            r#"MediaBrowser Client="lemonfiber", Device="lemonfiber", DeviceId="{device}", Version="1""#
-        ),
+        Speaking::SIGNING_IN_HEADER.to_owned(),
+        Speaking::signing_in(device),
     ));
-    let response = jellyfin.endpoint.send(&request).await?;
+    let response = jellyfin.endpoint().send(&request).await?;
 
     if REFUSED.contains(&response.status) {
         return Ok(None);
     }
 
     let signed: SignedIn = jellyfin
-        .endpoint
+        .endpoint()
         .decode(&response, "the sign-in was not accepted")?;
 
     Ok(Some(Signed {
@@ -410,7 +407,7 @@ async fn claim(
         return Ok(false);
     };
     let body = serde_json::json!({ "CurrentPw": unclaimed, "NewPw": password }).to_string();
-    let changing = super::carried(
+    let changing = Family::carried(
         &jellyfin.request(
             Method::Post,
             &format!("/Users/{}/Password", signed.id),
@@ -418,13 +415,13 @@ async fn claim(
         ),
         &signed.token,
     );
-    let response = jellyfin.endpoint.send(&changing).await?;
-    jellyfin.endpoint.expect_success(&response)?;
-    let leaving = super::carried(
+    let response = jellyfin.endpoint().send(&changing).await?;
+    jellyfin.endpoint().expect_success(&response)?;
+    let leaving = Family::carried(
         &jellyfin.request(Method::Post, "/Sessions/Logout", None),
         &signed.token,
     );
-    let _ = jellyfin.endpoint.send(&leaving).await;
+    let _ = jellyfin.endpoint().send(&leaving).await;
     Ok(true)
 }
 
@@ -456,5 +453,5 @@ pub(super) async fn now_playing(
     jellyfin: &Jellyfin,
     member: Option<&str>,
 ) -> Result<Vec<Playback>, Failure> {
-    playing::playing(jellyfin, member).await
+    playing::playing(&jellyfin.server, member).await
 }

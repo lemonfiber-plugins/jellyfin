@@ -133,7 +133,7 @@ impl Tuning for Jellyfin {
     async fn guide(&self, member: &str, hours: u32) -> Result<Vec<Listing>, Failure> {
         let member = self.account(member)?;
         if !GUIDE_HOURS.contains(&hours) {
-            return Err(self.endpoint.refused(&format!(
+            return Err(self.endpoint().refused(&format!(
                 "a guide is asked across {} to {} hours",
                 GUIDE_HOURS.start(),
                 GUIDE_HOURS.end()
@@ -155,7 +155,7 @@ impl Tuning for Jellyfin {
         let (Some(from), Some(until)) = (stamped(now), stamped(now.later(u64::from(hours) * HOUR)))
         else {
             return Err(self
-                .endpoint
+                .endpoint()
                 .refused("the guide's window falls outside the calendar"));
         };
         let held = aired(self.scheduled(&watchable, &from, &until, None).await?);
@@ -248,7 +248,7 @@ impl Jellyfin {
         if response.status == ABSENT {
             return Ok(None);
         }
-        let account: AccountResource = self.endpoint.decode(
+        let account: AccountResource = self.endpoint().decode(
             &response,
             "whether the account may watch live TV could not be read",
         )?;
@@ -279,7 +279,7 @@ impl Jellyfin {
             .as_admin(Method::Get, &format!("/LiveTv/Channels?{asked}"), None)
             .await?;
         let listed: ChannelsResource = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the live TV channels could not be read")?;
         Ok(listed
             .items
@@ -343,7 +343,7 @@ impl Jellyfin {
                 Some(serde_json::Value::Object(body).to_string()),
             )
             .await?;
-        let listed: ProgrammesResource = self.endpoint.decode(&response, unread)?;
+        let listed: ProgrammesResource = self.endpoint().decode(&response, unread)?;
         Ok(listed.items)
     }
 
@@ -363,23 +363,23 @@ impl Jellyfin {
             )
             .await?;
         let opened: OpenedResource = self
-            .endpoint
+            .endpoint()
             .decode(&response, "the channel's live stream could not be opened")?;
         let Some(source) = opened.sources.into_iter().next() else {
             return Err(self
-                .endpoint
+                .endpoint()
                 .refused("Jellyfin opened no live stream for the channel"));
         };
         let Some(live_stream) = source.live_stream.filter(|id| !id.is_empty()) else {
             return Err(self
-                .endpoint
+                .endpoint()
                 .refused("Jellyfin opened the channel without a live stream"));
         };
         if let Some(tuned) = tuned(channel, &source.id, &live_stream, source.path.as_deref()) {
             return Ok(tuned);
         }
         self.closed(&live_stream).await?;
-        Err(self.endpoint.refused(
+        Err(self.endpoint().refused(
             "Jellyfin opened the channel without buffering it itself, so its stream is only at the tuner",
         ))
     }
@@ -389,7 +389,7 @@ impl Jellyfin {
         let response = self
             .as_admin(Method::Post, &format!("/LiveStreams/Close?{asked}"), None)
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 }
 

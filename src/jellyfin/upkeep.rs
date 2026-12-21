@@ -64,7 +64,7 @@ async fn held(jellyfin: &Jellyfin, most: u32) -> Result<Vec<SeriesHeld>, Failure
         .as_admin(Method::Get, &format!("/Items?{asked}"), None)
         .await?;
     let page: SeriesPage = jellyfin
-        .endpoint
+        .endpoint()
         .decode(&response, "the series the library holds could not be read")?;
     let mut held = Vec::with_capacity(page.items.len());
     for series in page.items {
@@ -93,7 +93,7 @@ async fn filed_under(jellyfin: &Jellyfin, id: &str) -> Result<u32, Failure> {
     let response = jellyfin
         .as_admin(Method::Get, &format!("/Items?{asked}"), None)
         .await?;
-    let counted: Counted = jellyfin.endpoint.decode(
+    let counted: Counted = jellyfin.endpoint().decode(
         &response,
         "the episodes a series holds could not be counted",
     )?;
@@ -103,12 +103,12 @@ async fn filed_under(jellyfin: &Jellyfin, id: &str) -> Result<u32, Failure> {
 async fn refreshed(jellyfin: &Jellyfin, id: &str) -> Result<(), Failure> {
     if !crate::shape::an_id(id) {
         return Err(jellyfin
-            .endpoint
+            .endpoint()
             .refused("that names nothing the media server holds"));
     }
     let asked = form_encoded(&REFRESHED);
     let response = jellyfin
         .as_admin(Method::Post, &format!("/Items/{id}/Refresh?{asked}"), None)
         .await?;
-    jellyfin.endpoint.expect_success(&response)
+    jellyfin.endpoint().expect_success(&response)
 }

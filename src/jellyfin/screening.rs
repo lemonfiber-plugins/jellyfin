@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 
 use super::item::ItemResource;
-use super::Jellyfin;
+use super::{Family, Jellyfin};
 use crate::shape::{a_code, a_device, an_id, Id};
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_adapter_kit::picture;
@@ -106,7 +106,7 @@ impl Screening for Jellyfin {
             .as_admin(Method::Get, &format!("/UserItems/Resume?{asked}"), None)
             .await?;
         let page: DetailsResource = self
-            .endpoint
+            .endpoint()
             .decode(&response, "what was part-way through could not be read")?;
         Ok(page
             .items
@@ -140,7 +140,7 @@ impl Screening for Jellyfin {
         let response = self
             .as_admin(Method::Delete, &format!("/Devices?{asked}"), None)
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 }
 
@@ -159,11 +159,9 @@ async fn approved(jellyfin: &Jellyfin, member: &str, code: &str) -> Result<bool,
         return Ok(false);
     }
     if SIGNS_NONE_IN.contains(&response.status) && !quick_connect_on(jellyfin).await? {
-        return Err(Jellyfin::unsupported(
-            "Quick Connect is off on this Jellyfin",
-        ));
+        return Err(Family::unsupported("Quick Connect is off on this Jellyfin"));
     }
-    jellyfin.endpoint.decode(
+    jellyfin.endpoint().decode(
         &response,
         "the media server would not say whether it let the device in",
     )
@@ -171,10 +169,10 @@ async fn approved(jellyfin: &Jellyfin, member: &str, code: &str) -> Result<bool,
 
 async fn quick_connect_on(jellyfin: &Jellyfin) -> Result<bool, Failure> {
     let response = jellyfin
-        .endpoint
+        .endpoint()
         .send(&jellyfin.request(Method::Get, QUICK_CONNECT_ON, None))
         .await?;
-    jellyfin.endpoint.decode(
+    jellyfin.endpoint().decode(
         &response,
         "the media server would not say whether Quick Connect is on",
     )
@@ -192,13 +190,13 @@ async fn opened(
         return Err(jellyfin.misshapen("a device"));
     }
     let response = jellyfin
-        .endpoint
+        .endpoint()
         .send(&as_device(jellyfin, "/QuickConnect/Initiate", None, device))
         .await?;
     if SIGNS_NONE_IN.contains(&response.status) {
         return Ok(None);
     }
-    let pending: Pending = jellyfin.endpoint.decode(
+    let pending: Pending = jellyfin.endpoint().decode(
         &response,
         "the media server would not issue the device a code",
     )?;
@@ -206,18 +204,18 @@ async fn opened(
     let response = jellyfin
         .as_admin(Method::Post, &format!("{AUTHORIZE}?{asked}"), None)
         .await?;
-    let authorised: bool = jellyfin.endpoint.decode(
+    let authorised: bool = jellyfin.endpoint().decode(
         &response,
         "the media server would not say whether it authorised the device",
     )?;
     if !authorised {
         return Err(jellyfin
-            .endpoint
+            .endpoint()
             .refused("the media server would not authorise the code it had just issued"));
     }
     let body = serde_json::json!({ "Secret": pending.secret }).to_string();
     let response = jellyfin
-        .endpoint
+        .endpoint()
         .send(&as_device(
             jellyfin,
             "/Users/AuthenticateWithQuickConnect",
@@ -225,13 +223,13 @@ async fn opened(
             device,
         ))
         .await?;
-    let opened: Opened = jellyfin.endpoint.decode(
+    let opened: Opened = jellyfin.endpoint().decode(
         &response,
         "the media server would not open the device's session",
     )?;
     if opened.token.is_empty() {
         return Err(jellyfin
-            .endpoint
+            .endpoint()
             .refused("the media server opened a session with no token"));
     }
     Ok(Some(opened.token))
@@ -269,7 +267,7 @@ async fn pictured(
     }
     if !fetched.is_success() {
         return Err(jellyfin
-            .endpoint
+            .endpoint()
             .refused("the media server would not answer the picture"));
     }
     let served = fetched.header("content-type").map(str::to_owned);
@@ -319,7 +317,7 @@ async fn titled_as(
         return Ok(None);
     }
     let detail: DetailResource = jellyfin
-        .endpoint
+        .endpoint()
         .decode(&response, "what the title is could not be read")?;
     if detail.item.is_a_series() {
         let reference = detail.item.series_reference();
@@ -354,7 +352,7 @@ async fn series_reference(
         return Ok(None);
     }
     let held: ItemResource = jellyfin
-        .endpoint
+        .endpoint()
         .decode(&response, "the episode's series could not be read")?;
     Ok(held.series_reference())
 }
@@ -388,7 +386,7 @@ async fn progress(
             Some(body),
         )
         .await?;
-    jellyfin.endpoint.expect_success(&response)
+    jellyfin.endpoint().expect_success(&response)
 }
 
 async fn seasons(
@@ -405,7 +403,7 @@ async fn seasons(
         )
         .await?;
     let listed: DetailsResource = jellyfin
-        .endpoint
+        .endpoint()
         .decode(&response, "the series' seasons could not be read")?;
     let asked = match member {
         Some(member) => form_encoded(&[("userId", &member.to_string()), ("Fields", "Overview")]),
@@ -415,7 +413,7 @@ async fn seasons(
         .as_admin(Method::Get, &format!("/Shows/{id}/Episodes?{asked}"), None)
         .await?;
     let episodes: DetailsResource = jellyfin
-        .endpoint
+        .endpoint()
         .decode(&response, "the series' episodes could not be read")?;
     Ok(grouped(listed.items, episodes.items, reference))
 }

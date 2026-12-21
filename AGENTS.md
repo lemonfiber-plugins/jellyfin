@@ -12,8 +12,9 @@
 Jellyfin as a first-party lemonfiber plugin (ADR-0041, ADR-0042): `plugin.toml`,
 and the adapter that speaks the `media.serve@1` and `identity.source@1` contracts
 in front of Jellyfin. The adapter is the Rust crate at the root, built on
-`lemonfiber-adapter-kit` from the core at the commit `Cargo.toml` pins, into the
-image the `Dockerfile` builds. `release.yml` publishes that image from the
+`lemonfiber-adapter-kit` from the core and on `adapter-kit-jellyfin`, the client
+the Jellyfin and Emby adapters share, each at the commit `Cargo.toml` pins, into
+the image the `Dockerfile` builds. `release.yml` publishes that image from the
 train's tag and proposes its digest to `plugin.toml`.
 
 Jellyfin's digest has one home, `plugin.toml`. `build.rs` reads the digest of the
@@ -38,8 +39,12 @@ and `tests/manifest.rs` holds `plugin.toml` to the pinned core's own rules.
 - **The adapter never writes its credential.** lemonfiber writes `upstream.json`
   into the adapter's configuration directory; the adapter reads it for every
   sign-in and never logs it.
+- **What the Jellyfin and Emby adapters share lives in `adapter-kit-jellyfin`**
+  (`REPO-R115`). Only what Jellyfin alone answers, or answers in words of its own, is
+  written here.
 - **The core's crates move with the train.** The `rev` in `Cargo.toml` is the
-  core commit the release train pins, the same for every `lemonfiber-*` crate.
+  core commit the release train pins, the same for every `lemonfiber-*` crate and
+  the one `adapter-kit-jellyfin` names at its own `rev` (`REPO-R116`).
 
 ## Checks
 
