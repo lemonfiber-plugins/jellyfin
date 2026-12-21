@@ -60,7 +60,7 @@ fn named(libraries: &[Library], name: &str) -> bool {
 impl Jellyfin {
     async fn libraries(&self) -> Result<Vec<Library>, Failure> {
         let response = self.as_admin(Method::Get, LIBRARIES, None).await?;
-        self.endpoint
+        self.endpoint()
             .decode(&response, "the libraries Jellyfin holds could not be read")
     }
 
@@ -74,7 +74,7 @@ impl Jellyfin {
         if response.status == NOT_THERE {
             return Ok(false);
         }
-        self.endpoint.expect_success(&response).map(|()| true)
+        self.endpoint().expect_success(&response).map(|()| true)
     }
 
     /// Add a library of `kind` reading `folder`.
@@ -93,7 +93,7 @@ impl Jellyfin {
                 Some(body.to_string()),
             )
             .await?;
-        self.endpoint.expect_success(&response)
+        self.endpoint().expect_success(&response)
     }
 }
 

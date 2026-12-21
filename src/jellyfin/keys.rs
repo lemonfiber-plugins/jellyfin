@@ -3,8 +3,9 @@ use serde::Deserialize;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Astray, Dated, Failure};
 
-use super::{carrying, Jellyfin, AUTHORIZATION_HEADER};
+use super::{Family, Jellyfin, Speaking, AUTHORIZATION_HEADER};
 use crate::shape::a_key;
+use adapter_kit_jellyfin::client::Dialect;
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 
 const KEYS: &str = "/Auth/Keys";
@@ -34,7 +35,7 @@ const HELD_ITSELF: &str = "Jellyfin holds its own accounts, so no outside servic
 
 /// Jellyfin's answer to an ask of the outside service that holds its accounts: none does.
 pub(super) fn held_itself() -> Failure {
-    Jellyfin::unsupported(HELD_ITSELF)
+    Family::unsupported(HELD_ITSELF)
 }
 
 pub(super) async fn astray(jellyfin: &Jellyfin, app: &str) -> Result<Vec<Astray>, Failure> {
@@ -45,7 +46,7 @@ pub(super) async fn astray(jellyfin: &Jellyfin, app: &str) -> Result<Vec<Astray>
 async fn listed(jellyfin: &Jellyfin, app: &str) -> Result<Vec<Key>, Failure> {
     let response = jellyfin.as_admin(Method::Get, KEYS, None).await?;
     let keys: Keys = jellyfin
-        .endpoint
+        .endpoint()
         .decode(&response, "the key list could not be read")?;
     Ok(keys
         .items
@@ -60,7 +61,7 @@ pub(super) async fn mint(jellyfin: &Jellyfin, app: &str) -> Result<String, Failu
     let response = jellyfin
         .as_admin(Method::Post, &format!("{KEYS}?{asked}"), None)
         .await?;
-    jellyfin.endpoint.expect_success(&response)?;
+    jellyfin.endpoint().expect_success(&response)?;
     let mut new: Vec<String> = filed_as(jellyfin, app)
         .await?
         .into_iter()
@@ -68,7 +69,7 @@ pub(super) async fn mint(jellyfin: &Jellyfin, app: &str) -> Result<String, Failu
         .collect();
     match (new.pop(), new.is_empty()) {
         (Some(key), true) => Ok(key),
-        _ => Err(jellyfin.endpoint.refused(&format!(
+        _ => Err(jellyfin.endpoint().refused(&format!(
             "a key was minted as {app} and the key list does not show exactly one new one"
         ))),
     }
@@ -81,9 +82,9 @@ pub(super) async fn answers_to(jellyfin: &Jellyfin, key: &str) -> Result<(), Fai
     let mut asking = jellyfin.request(Method::Get, "/System/Info", None);
     asking
         .headers
-        .push((AUTHORIZATION_HEADER.to_owned(), carrying(key)));
-    let response = jellyfin.endpoint.send(&asking).await?;
-    jellyfin.endpoint.expect_success(&response)
+        .push((AUTHORIZATION_HEADER.to_owned(), Speaking::carrying(key)));
+    let response = jellyfin.endpoint().send(&asking).await?;
+    jellyfin.endpoint().expect_success(&response)
 }
 
 pub(super) async fn revoke(jellyfin: &Jellyfin, key: &str) -> Result<(), Failure> {
@@ -93,7 +94,7 @@ pub(super) async fn revoke(jellyfin: &Jellyfin, key: &str) -> Result<(), Failure
     let response = jellyfin
         .as_admin(Method::Delete, &format!("{KEYS}/{key}"), None)
         .await?;
-    jellyfin.endpoint.expect_success(&response)
+    jellyfin.endpoint().expect_success(&response)
 }
 
 #[derive(Deserialize)]

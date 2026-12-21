@@ -14,13 +14,13 @@ name = "jellyfin-adapter"
 path = "src/main.rs"
 
 [dependencies]
+adapter-kit-jellyfin = { git = "https://github.com/lemonfiber/adapter-kit-jellyfin", rev = "82f36f60f9d01a1c48ccbbae9f643c7a314ed75c" }
 async-trait = "0.1"
 lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "518ddecea9a47284d7c48f325a0dfea519417769" }
 lemonfiber-contract = { git = "https://github.com/lemonfiber/lemonfiber", rev = "518ddecea9a47284d7c48f325a0dfea519417769" }
 lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "518ddecea9a47284d7c48f325a0dfea519417769" }
 lemonfiber-ports = { git = "https://github.com/lemonfiber/lemonfiber", rev = "518ddecea9a47284d7c48f325a0dfea519417769" }
 reqwest = { version = "0.13", default-features = false }
-ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "time"] }

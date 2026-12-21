@@ -45,7 +45,7 @@ pub(super) async fn rewritten(
         .as_admin(Method::Get, &format!("/Users/{id}"), None)
         .await?;
     let held: AccountResource = jellyfin
-        .endpoint
+        .endpoint()
         .decode(&response, "what the account is allowed could not be read")?;
 
     let mut policy = held.policy;
@@ -55,7 +55,7 @@ pub(super) async fn rewritten(
     let response = jellyfin
         .as_admin(Method::Post, &format!("/Users/{id}/Policy"), Some(body))
         .await?;
-    jellyfin.endpoint.expect_success(&response)
+    jellyfin.endpoint().expect_success(&response)
 }
 
 fn edited(policy: &mut serde_json::Map<String, serde_json::Value>, edit: &Edit<'_>) {

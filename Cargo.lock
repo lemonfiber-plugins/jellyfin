@@ -3,6 +3,19 @@
 version = 4
 
 [[package]]
+name = "adapter-kit-jellyfin"
+version = "0.19.2"
+source = "git+https://github.com/lemonfiber/adapter-kit-jellyfin?rev=82f36f60f9d01a1c48ccbbae9f643c7a314ed75c#82f36f60f9d01a1c48ccbbae9f643c7a314ed75c"
+dependencies = [
+ "lemonfiber-adapter-kit",
+ "lemonfiber-contract",
+ "lemonfiber-ports",
+ "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -661,6 +674,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 name = "jellyfin-adapter"
 version = "0.19.2"
 dependencies = [
+ "adapter-kit-jellyfin",
  "async-trait",
  "axum",
  "lemonfiber-adapter-kit",
@@ -671,7 +685,6 @@ dependencies = [
  "lemonfiber-ports",
  "regex",
  "reqwest",
- "ring",
  "serde",
  "serde_json",
  "tokio",
