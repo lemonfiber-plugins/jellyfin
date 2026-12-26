@@ -1,6 +1,7 @@
 use super::{reader, SIGNED_IN};
 use lemonfiber_fixtures::http::{Answer, Fake};
-use lemonfiber_ports::service::{Medium, Playback, Screening as _};
+use lemonfiber_ports::instant::Instant;
+use lemonfiber_ports::service::{Failure, Medium, Playback, Reporting as _, Screening as _};
 
 const SESSIONS: &str = r#"[
     {"UserId":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3","UserName":"ana","DeviceName":"Living room TV",
@@ -106,4 +107,19 @@ async fn what_is_neither_a_film_nor_an_episode_is_other() {
 async fn a_server_that_will_not_answer_is_a_failure() {
     let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(500, "")]);
     assert!(reader(&fake).playing(None).await.is_err());
+}
+
+#[tokio::test]
+async fn its_sessions_and_plays_are_answered_unsupported_and_jellyfin_is_not_asked() {
+    let fake = Fake::silent();
+    let jellyfin = reader(&fake);
+    assert!(matches!(
+        jellyfin.sessions().await,
+        Err(Failure::Unsupported { detail, .. }) if detail.contains("reports no sessions or plays")
+    ));
+    assert!(matches!(
+        jellyfin.played(Instant::EPOCH, 5).await,
+        Err(Failure::Unsupported { detail, .. }) if detail.contains("reports no sessions or plays")
+    ));
+    assert!(fake.requests().is_empty());
 }

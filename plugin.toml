@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/518ddecea9a47284d7c48f325a0dfea519417769/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/e1984960901177fa0cc53bf6b5e9bb4b9f10b3f9/contract/plugin-manifest.schema.json
 # Jellyfin, as a first-party lemonfiber plugin (ADR-0041, ADR-0042).
 #
 # Contract: https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/plugin-manifest.md
@@ -34,6 +34,10 @@ bind        = "loopback"
 health      = { kind = "http", path = "/Users/Public", timeout_s = 120 }
 criticality = "important"
 memory_mib  = 600
+# While it is recorded, repo.jellyfin.org, where it asks for its plugin list at every
+# start, is answered by a stand-in that holds no answer (ARCH-R947, ARCH-R950).
+stand_ins   = { "repo.jellyfin.org" = "stand-ins/repo.jellyfin.org.json" }
+trusts      = "/etc/ssl/certs/ca-certificates.crt"
 reaches     = "metadata providers and its own plugin repository"
 asks_for    = "Reads artwork and descriptions for what is in your library, and checks its plugin repository for updates unless you turn that off in its own settings."
 takes_data  = true
