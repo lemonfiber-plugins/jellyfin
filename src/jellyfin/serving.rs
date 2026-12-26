@@ -1,9 +1,14 @@
 use async_trait::async_trait;
 
-use super::{cors, keys, proxies, Jellyfin};
+use super::{cors, keys, proxies, Family, Jellyfin};
+use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::service::{
-    Allowing, AppKeys, Astray, Dated, Failure, Fronted, OutsideAccount, OutsideServer,
+    Allowing, AppKeys, Astray, Dated, Failure, Fronted, OutsideAccount, OutsideServer, Played,
+    Reporting, Streaming,
 };
+
+const NO_REPORTING: &str =
+    "This adapter reports no sessions or plays of Jellyfin, and declares no media.serve minor holding them";
 
 #[async_trait]
 impl Fronted for Jellyfin {
@@ -67,5 +72,16 @@ impl AppKeys for Jellyfin {
 
     async fn listed_as(&self) -> Result<OutsideServer, Failure> {
         Err(keys::held_itself())
+    }
+}
+
+#[async_trait]
+impl Reporting for Jellyfin {
+    async fn sessions(&self) -> Result<Vec<Streaming>, Failure> {
+        Err(Family::unsupported(NO_REPORTING))
+    }
+
+    async fn played(&self, _since: Instant, _most: u32) -> Result<Option<Vec<Played>>, Failure> {
+        Err(Family::unsupported(NO_REPORTING))
     }
 }
