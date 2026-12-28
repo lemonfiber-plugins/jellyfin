@@ -29,7 +29,8 @@ pub(super) enum Edit<'a> {
     /// Switched on, its wrong passwords forgotten, bounded from here on, and narrowed to
     /// what was chosen.
     Claimable(&'a Allowed),
-    /// Switched off, and kept: no administrator any more first, where it was one.
+    /// Switched off, and kept, its wrong passwords forgotten: no administrator any more
+    /// first, where it was one.
     Suspend,
 }
 
@@ -95,6 +96,7 @@ fn edited(policy: &mut serde_json::Map<String, serde_json::Value>, edit: &Edit<'
         }
         Edit::Suspend => {
             policy.insert(DISABLED.to_owned(), true.into());
+            policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
         }
     }
 }

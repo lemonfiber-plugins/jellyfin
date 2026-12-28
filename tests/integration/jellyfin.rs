@@ -71,6 +71,7 @@ mod encrypting;
 mod furnishing;
 mod keys;
 mod library;
+mod opening;
 mod pictures;
 mod playing;
 mod policies;
