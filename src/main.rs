@@ -37,7 +37,10 @@ async fn serve(settings: &Settings) -> Result<(), String> {
         Arc::new(web),
         settings.upstream.clone(),
         Arc::new(Upstream::in_directory(&settings.configuration)),
-    );
+    )
+    .trying_beneath(&settings.configuration);
+    let jellyfin = Arc::new(jellyfin);
+    tokio::spawn(Arc::clone(&jellyfin).settling());
     let listener = tokio::net::TcpListener::bind(&settings.listen)
         .await
         .map_err(|why| format!("{} could not be listened on: {why}", settings.listen))?;
@@ -45,7 +48,7 @@ async fn serve(settings: &Settings) -> Result<(), String> {
     lemonfiber_adapter_kit::serving(
         jellyfin_adapter::adapter::recounting_kit(
             key,
-            Arc::new(jellyfin),
+            jellyfin,
             &settings.configuration,
             Arc::new(Logged),
         ),
