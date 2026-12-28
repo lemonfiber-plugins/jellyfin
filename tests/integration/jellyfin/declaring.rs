@@ -225,7 +225,7 @@ async fn every_byte_route_refuses_another_item_and_every_trickplay_route_asks_ab
 }
 
 #[tokio::test]
-async fn a_picture_found_by_a_name_and_the_splash_screen_are_refused_unasked() {
+async fn a_picture_found_by_a_name_the_splash_screen_and_the_first_setup_are_refused_unasked() {
     assert_eq!(
         declared().await.map(|declared| declared.refused),
         Some(vec![
@@ -233,6 +233,7 @@ async fn a_picture_found_by_a_name_and_the_splash_screen_are_refused_unasked() {
                 "{PREFIXED}/(?:Artists|Genres|MusicGenres|Persons|Studios)/[^/]+/Images(?:/|$)"
             ),
             format!("{PREFIXED}/Branding/Splashscreen/?$"),
+            format!("{PREFIXED}/Startup(?:/|$)"),
         ])
     );
 }

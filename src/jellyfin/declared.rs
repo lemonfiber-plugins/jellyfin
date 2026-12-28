@@ -49,6 +49,9 @@ const KEYED: &str = "(?:Videos|Audio|LiveTv/LiveStreamFiles|LiveTv/LiveRecording
 
 const UNKEYED: &str = "Videos/(?:ActiveEncodings|MergeVersions)$";
 
+/// The paths of its first setup, which only lemonfiber asks, past the door.
+const FIRST_SETUP: &str = "Startup(?:/|$)";
+
 const BY_NAME: &str = "(?:Artists|Genres|MusicGenres|Persons|Studios)";
 
 const STREAMED: &str = "VideoCodec=h264,hevc&AudioCodec=aac,mp3,ac3,eac3&SegmentContainer=mp4";
@@ -119,6 +122,7 @@ fn declared() -> Declared {
         refused: vec![
             format!("{PREFIXED}/{BY_NAME}/[^/]+/Images(?:/|$)"),
             format!("{PREFIXED}/Branding/Splashscreen/?$"),
+            format!("{PREFIXED}/{FIRST_SETUP}"),
         ],
         question: Some(Question {
             method: Method::Get,
