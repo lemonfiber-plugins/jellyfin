@@ -101,6 +101,15 @@ async fn an_administrator_loses_the_role_and_is_then_switched_off() {
     let (came, written) = suspended(A_MEMBER, A_MEMBER, vec![taken()], 1).await;
     assert_eq!(came, [Ok(())]);
     assert_eq!(written, [(false, true)]);
+
+    let broken = Answer::reply(500, "no");
+    let (came, written) = suspended(A_MEMBER, A_MEMBER, vec![broken], 1).await;
+    assert!(
+        matches!(came.as_slice(), [Err(why)] if why.contains("HTTP 500")
+            && !why.contains("administers")),
+        "{came:?}"
+    );
+    assert_eq!(written, [(false, true)]);
 }
 
 #[tokio::test]
