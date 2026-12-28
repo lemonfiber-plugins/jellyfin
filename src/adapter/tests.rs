@@ -115,6 +115,15 @@ async fn an_unreachable_jellyfin_is_answered_as_the_refusal_the_contract_declare
 }
 
 #[tokio::test]
+async fn its_metrics_are_asked_for_without_the_key_and_not_answered_where_jellyfin_is_silent() {
+    let (status, body) = answered("GET", "/metrics", None, "").await;
+    assert_eq!(
+        (status, body.as_slice()),
+        (StatusCode::SERVICE_UNAVAILABLE, b"".as_slice())
+    );
+}
+
+#[tokio::test]
 async fn a_capability_it_does_not_speak_is_refused_as_unknown() {
     let key = a_key();
     let (status, _) = answered(

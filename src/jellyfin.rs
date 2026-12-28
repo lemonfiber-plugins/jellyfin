@@ -19,6 +19,7 @@ mod household;
 mod item;
 mod keys;
 mod library;
+mod metering;
 mod proxies;
 mod recounting;
 mod screening;
@@ -27,6 +28,7 @@ mod setup;
 mod tuning;
 mod upkeep;
 
+pub use metering::{Metering, SERIES};
 pub use recounting::Happenings;
 
 /// What every failure is blamed on.

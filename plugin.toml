@@ -67,6 +67,7 @@ listens     = 8080
 speaks      = ["media.serve@1.9", "identity.source@1"]
 fronts      = "jellyfin"
 provides    = ["media.serve", "identity.source"]
+metrics     = { port = 8080, path = "/metrics", series = ["lemonfiber_jellyfin_streams", "lemonfiber_jellyfin_library_items"] }
 media_types = ["movies", "tv"]
 
 [[proof]]
