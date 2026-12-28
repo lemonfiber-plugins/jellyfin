@@ -20,4 +20,4 @@
 # built against the core it is proved against, and `tests/targets.rs` fails where
 # the two disagree.
 
-commit = "e1984960901177fa0cc53bf6b5e9bb4b9f10b3f9"
+commit = "fef8faae06bd780706e53fc15eda86fae1313bae"
