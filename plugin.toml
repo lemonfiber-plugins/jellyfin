@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/e1984960901177fa0cc53bf6b5e9bb4b9f10b3f9/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/e0aa8f189afa2364a10b9d17ada3425b57330748/contract/plugin-manifest.schema.json
 # Jellyfin, as a first-party lemonfiber plugin (ADR-0041, ADR-0042).
 #
 # Contract: https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/plugin-manifest.md
@@ -67,6 +67,7 @@ listens     = 8080
 speaks      = ["media.serve@1.9", "identity.source@1"]
 fronts      = "jellyfin"
 provides    = ["media.serve", "identity.source"]
+metrics     = { port = 8080, path = "/metrics", series = ["lemonfiber_jellyfin_streams", "lemonfiber_jellyfin_library_items"] }
 media_types = ["movies", "tv"]
 
 [[proof]]

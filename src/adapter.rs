@@ -3,13 +3,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use lemonfiber_adapter_kit::exporting::{self, Reading};
 use lemonfiber_adapter_kit::recounting::{History, Recounter};
 use lemonfiber_adapter_kit::{Kit, Readiness};
 use lemonfiber_contract::adapter::{About, Release};
 use lemonfiber_contract::capabilities::{identity, media};
 use lemonfiber_ports::narration::Narrator;
 
-use crate::jellyfin::{Happenings, Jellyfin, SERVICE};
+use crate::jellyfin::{Happenings, Jellyfin, Metering, SERVICE};
 
 /// Where Jellyfin answers, by its service id and the port it listens on.
 pub const ADDRESS: &str = "http://jellyfin:8096";
@@ -71,14 +72,21 @@ pub fn recounting_kit(
     serving(Kit::new(key, about()).recounted_by(recounter), jellyfin)
 }
 
-/// `kit` ready while Jellyfin answers, serving both contracts from `jellyfin`.
+/// `kit` ready while Jellyfin answers, serving both contracts from `jellyfin` beside what
+/// is counted from it.
 fn serving(kit: Kit, jellyfin: Arc<Jellyfin>) -> Kit {
     let asked = Arc::clone(&jellyfin);
     let ready: Readiness = Arc::new(move || {
         let asked = Arc::clone(&asked);
         Box::pin(async move { asked.answers().await })
     });
+    let metering = Arc::new(Metering::of(Arc::clone(&jellyfin)));
+    let metrics: Reading = Arc::new(move || {
+        let metering = Arc::clone(&metering);
+        Box::pin(async move { metering.page().await })
+    });
     kit.ready_when(ready)
+        .answering(exporting::page(metrics))
         .serving(media::serve::served(Arc::clone(&jellyfin)))
         .serving(identity::source::served(jellyfin))
 }

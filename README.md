@@ -21,6 +21,11 @@ lemonfiber reaches the adapter on the loopback at a port the engine assigns. The
 household reaches Jellyfin through the stack's stream guard, as it reaches the
 bundled one.
 
+The adapter also answers, on that same port, how many streams play, by whether each is
+played as it is or transcoded, and how many films, series, episodes, albums, songs and
+books the library holds. lemonfiber draws both over time. They are counts alone: who
+watches, and what, is never among them.
+
 ## What it keeps from the bundled Jellyfin
 
 An install that runs the bundled Jellyfin moves to this plugin in place, on

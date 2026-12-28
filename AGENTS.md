@@ -39,6 +39,13 @@ and `tests/manifest.rs` holds `plugin.toml` to the pinned core's own rules.
 - **The adapter never writes its credential.** lemonfiber writes `upstream.json`
   into the adapter's configuration directory; the adapter reads it for every
   sign-in and never logs it.
+- **Jellyfin's own metrics stay off.** It answers them without a key at the address the
+  household reaches, and they say nothing of streams or the library. The adapter
+  counts those itself (`src/jellyfin/metering.rs`) and answers them on its own port:
+  counts alone, under names and labels written here, so no member, title, device or
+  address of an answer can be one. The library is counted at most every fifteen
+  minutes, since Jellyfin makes a query a kind for it. What could not be read is
+  left out, never nought.
 - **What the Jellyfin and Emby adapters share lives in `adapter-kit-jellyfin`**
   (`REPO-R115`). Only what Jellyfin alone answers, or answers in words of its own, is
   written here.
