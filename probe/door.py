@@ -52,7 +52,7 @@ with sync_playwright() as p:
     b=p.chromium.launch(); page=b.new_page(); page.on('response',lambda r: asked.append((r.status,r.url.split('?')[0].replace(D,''))) )
     page.goto(D+'/web/index.html',wait_until='domcontentloaded',timeout=90000)
     try:
-        name=page.locator('#txtManualName:visible, .txtUserName:visible, input[type=text]:visible').first; manual=page.locator('.btnManual:visible, button:has-text("Manual"):visible').first
+        name=page.locator('#txtManualName:visible, .txtUserName:visible, input[type=text]:visible').first; manual=page.locator('.btnManual:visible, button:has-text("Manual"):visible, :text("Manual Login"):visible').first
         for _ in range(60):
             if name.count() and name.is_visible(): break
             if manual.count() and manual.is_visible(): manual.click()
