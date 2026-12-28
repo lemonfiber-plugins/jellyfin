@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "adapter-kit-jellyfin"
 version = "0.19.2"
-source = "git+https://github.com/lemonfiber/adapter-kit-jellyfin?rev=583deefb135e1e283765d65b9d5b4385b3fd3697#583deefb135e1e283765d65b9d5b4385b3fd3697"
+source = "git+https://github.com/lemonfiber/adapter-kit-jellyfin?rev=39ba0a97a4227670400730922dbf92ba1504b5eb#39ba0a97a4227670400730922dbf92ba1504b5eb"
 dependencies = [
  "lemonfiber-adapter-kit",
  "lemonfiber-contract",
@@ -13,6 +13,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

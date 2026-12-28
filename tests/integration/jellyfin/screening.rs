@@ -458,6 +458,8 @@ async fn quick_connect_switched_off_is_answered_unsupported() {
     let fake = Fake::in_turn(vec![
         Answer::reply(200, SIGNED_IN),
         Answer::reply(401, r#""Quick connect is disabled""#),
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(401, r#""Quick connect is disabled""#),
         Answer::reply(200, "false"),
     ]);
     assert!(matches!(
@@ -467,6 +469,11 @@ async fn quick_connect_switched_off_is_answered_unsupported() {
     assert_eq!(
         asked(&fake),
         vec![
+            (Method::Post, AUTHORIZED.to_owned()),
+            (
+                Method::Post,
+                "http://127.0.0.1:8096/Users/AuthenticateByName".to_owned()
+            ),
             (Method::Post, AUTHORIZED.to_owned()),
             (
                 Method::Get,
@@ -479,6 +486,8 @@ async fn quick_connect_switched_off_is_answered_unsupported() {
 #[tokio::test]
 async fn a_refusal_while_quick_connect_is_on_is_the_credentials() {
     let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(401, ""),
         Answer::reply(200, SIGNED_IN),
         Answer::reply(401, ""),
         Answer::reply(200, "true"),
