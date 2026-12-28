@@ -1,4 +1,5 @@
 use super::{a_word, jellyfin, reader};
+use adapter_kit_jellyfin::client::SETUP_DEVICE;
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::Failure;
@@ -157,13 +158,28 @@ async fn creating_the_admin_on_an_unreachable_jellyfin_is_unavailable() {
 const ADMIN_SIGNED_IN: &str =
     r#"{"AccessToken":"token","User":{"Id":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3"}}"#;
 
+/// The token the last request signed out, where the last one did.
+fn left_as(fake: &Fake) -> Option<String> {
+    let last = fake.requests().into_iter().next_back()?;
+    let (_, carried) = last
+        .headers
+        .into_iter()
+        .find(|(name, _)| name == "Authorization")?;
+    let token = carried
+        .strip_prefix(r#"MediaBrowser Token=""#)?
+        .strip_suffix('"')?;
+    (last.method == Method::Post && last.url.ends_with("/Sessions/Logout"))
+        .then(|| token.to_owned())
+}
+
 #[tokio::test]
 async fn the_password_is_changed_with_the_one_in_force_and_proved_with_the_replacement() {
     let replacement = a_word();
     let fake = Fake::in_turn(vec![
         Answer::reply(200, ADMIN_SIGNED_IN),
         Answer::reply(204, ""),
-        Answer::reply(200, ADMIN_SIGNED_IN),
+        Answer::reply(200, ADMIN_SIGNED_IN.replace("token", "proven")),
+        Answer::reply(500, ""),
     ]);
     assert!(reader(&fake)
         .replace_admin_password(&replacement)
@@ -178,12 +194,13 @@ async fn the_password_is_changed_with_the_one_in_force_and_proved_with_the_repla
     assert!(
         matches!(
             bodies.as_slice(),
-            [(first, signing), (second, changing), (third, proving)]
+            [(first, signing), (second, changing), (third, proving), (fourth, _)]
                 if first.ends_with("/Users/AuthenticateByName") && signing.contains(&in_force)
                 && second.ends_with("/Users/a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3/Password")
                 && changing.contains(&format!(r#""CurrentPw":"{in_force}""#))
                 && changing.contains(&format!(r#""NewPw":"{replacement}""#))
                 && third.ends_with("/Users/AuthenticateByName") && proving.contains(&replacement)
+                && fourth.ends_with("/Sessions/Logout")
         ),
         "{bodies:?}"
     );
@@ -192,6 +209,15 @@ async fn the_password_is_changed_with_the_one_in_force_and_proved_with_the_repla
         .is_some_and(|changing| changing.headers.iter().any(|(name, value)| name
             == "Authorization"
             && value == r#"MediaBrowser Token="token""#)));
+    let devices: Vec<bool> = [requests.first(), requests.get(2)]
+        .into_iter()
+        .flatten()
+        .flat_map(|signing_in| &signing_in.headers)
+        .filter(|(name, _)| name == "Authorization")
+        .map(|(_, value)| value.contains(&format!(r#"DeviceId="{SETUP_DEVICE}""#)))
+        .collect();
+    assert_eq!(devices, [true, true]);
+    assert_eq!(left_as(&fake).as_deref(), Some("proven"));
 }
 
 #[tokio::test]
@@ -205,6 +231,7 @@ async fn a_replacement_the_sign_in_refuses_is_refused_and_not_unauthorised() {
         reader(&fake).replace_admin_password(&a_word()).await,
         Err(Failure::Refused { .. })
     ));
+    assert_eq!(left_as(&fake).as_deref(), Some("token"));
 }
 
 #[tokio::test]
@@ -227,7 +254,8 @@ async fn a_change_jellyfin_refuses_is_not_proved() {
         reader(&fake).replace_admin_password(&a_word()).await,
         Err(Failure::Refused { .. })
     ));
-    assert_eq!(fake.requests().len(), 2);
+    assert_eq!(fake.requests().len(), 3);
+    assert_eq!(left_as(&fake).as_deref(), Some("token"));
 }
 
 #[tokio::test]
@@ -243,7 +271,8 @@ async fn an_empty_replacement_or_an_account_with_no_id_changes_nothing() {
         reader(&nameless).replace_admin_password(&a_word()).await,
         Err(Failure::Refused { .. })
     ));
-    assert_eq!(nameless.requests().len(), 1);
+    assert_eq!(nameless.requests().len(), 2);
+    assert_eq!(left_as(&nameless).as_deref(), Some("token"));
 }
 
 #[tokio::test]
