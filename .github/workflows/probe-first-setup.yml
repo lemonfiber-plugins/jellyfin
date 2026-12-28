@@ -1,0 +1,30 @@
+name: probe-first-setup
+on:
+  push:
+    branches: [probe/first-setup-at-the-door]
+permissions:
+  contents: read
+concurrency:
+  group: probe-first-setup
+  cancel-in-progress: true
+jobs:
+  live:
+    name: Jellyfin behind the door
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip -q install playwright && /tmp/venv/bin/playwright install --with-deps chromium > /tmp/pw.log 2>&1 || tail -20 /tmp/pw.log
+          /tmp/venv/bin/python -u probe/door.py jellyfin 'docker.io/jellyfin/jellyfin@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db'
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: page.png
