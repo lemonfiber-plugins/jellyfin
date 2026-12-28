@@ -19,14 +19,30 @@ async fn a_completed_wizard_is_reported() {
 }
 
 #[tokio::test]
-async fn an_incomplete_or_unstated_wizard_reads_as_not_done() {
+async fn an_incomplete_wizard_reads_as_not_done() {
     let fake = Fake::in_turn(vec![Answer::reply(
         200,
         r#"{"StartupWizardCompleted":false}"#,
     )]);
     assert_eq!(jellyfin(&fake).startup_completed().await.ok(), Some(false));
-    let bare = Fake::in_turn(vec![Answer::reply(200, "{}")]);
-    assert_eq!(jellyfin(&bare).startup_completed().await.ok(), Some(false));
+}
+
+#[tokio::test]
+async fn a_start_up_page_that_answers_for_jellyfin_is_unavailable() {
+    for page in [
+        "{}",
+        r#"{"localAddress":"http://127.0.0.1:8096","serverName":"room","version":"10.11.11","productName":"Jellyfin Server","operatingSystem":null,"id":"0","startupWizardCompleted":false}"#,
+        r#"{"StartupWizardCompleted":null}"#,
+    ] {
+        let fake = Fake::in_turn(vec![Answer::reply(200, page)]);
+        assert!(
+            matches!(
+                jellyfin(&fake).startup_completed().await,
+                Err(Failure::Unavailable { .. })
+            ),
+            "{page}"
+        );
+    }
 }
 
 #[tokio::test]
