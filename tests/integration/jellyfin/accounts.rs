@@ -423,3 +423,48 @@ async fn no_code_signs_a_member_in_since_jellyfin_holds_its_accounts_itself() {
         .is_some_and(|said| unsupported(&said)));
     assert!(fake.requests().is_empty());
 }
+
+/// The account of the member signed in, answering no password, with `policy` as its policy.
+fn without_a_password(policy: &serde_json::Value) -> String {
+    serde_json::json!({
+        "Id": signed().id, "Name": "ana", "HasPassword": false, "Policy": policy,
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn an_account_another_provider_signs_in_counts_as_having_a_password() {
+    let provided = |by: &str| serde_json::json!({ "AuthenticationProviderId": by });
+    let own = "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider";
+    for (policy, claimed) in [
+        (serde_json::Value::Null, false),
+        (serde_json::json!({}), false),
+        (
+            serde_json::json!({ "AuthenticationProviderId": null }),
+            false,
+        ),
+        (provided(""), false),
+        (provided(own), false),
+        (provided(&own.to_uppercase()), false),
+        (provided("A.Plugin.Of.Its.Own.AuthenticationProvider"), true),
+    ] {
+        let account = without_a_password(&policy);
+        let fake = Fake::in_turn(vec![
+            Answer::reply(200, SIGNED_IN),
+            Answer::reply(200, format!("[{account}]")),
+        ]);
+        let held = reader(&fake).household().await.unwrap_or_default();
+        assert_eq!(
+            held.iter().map(|member| member.claimed).collect::<Vec<_>>(),
+            [claimed],
+            "{policy}"
+        );
+
+        let fake = as_the_member(Answer::reply(200, &account));
+        assert_eq!(
+            reader(&fake).standing(&signed()).await.ok(),
+            Some(claimed),
+            "{policy}"
+        );
+    }
+}

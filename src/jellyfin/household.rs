@@ -23,6 +23,9 @@ const OWN_ACCOUNTS: &str =
 
 const METADATA_COUNTRY: &str = "MetadataCountryCode";
 
+/// The id of the provider Jellyfin itself signs its accounts in by.
+const OWN_PROVIDER: &str = "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider";
+
 #[derive(serde::Deserialize)]
 struct UserResource {
     #[serde(rename = "Id", default)]
@@ -61,15 +64,37 @@ struct PolicyResource {
     administrator: bool,
     #[serde(rename = "IsDisabled", default)]
     disabled: bool,
+    #[serde(rename = "AuthenticationProviderId", default)]
+    provider: Option<String>,
+}
+
+impl PolicyResource {
+    /// Whether another provider than the server's own signs the account in.
+    fn signed_in_elsewhere(&self) -> bool {
+        self.provider
+            .as_deref()
+            .is_some_and(|named| !named.is_empty() && !named.eq_ignore_ascii_case(OWN_PROVIDER))
+    }
 }
 
 impl UserResource {
+    /// Whether the account is somebody's: it has a password, or another provider than the
+    /// server's own signs it in, whose password the server does not hold.
+    fn claimed(&self) -> bool {
+        self.has_password
+            || self
+                .policy
+                .as_ref()
+                .is_some_and(PolicyResource::signed_in_elsewhere)
+    }
+
     fn member(self) -> Member {
+        let claimed = self.claimed();
         let policy = self.policy.unwrap_or_default();
         Member {
             id: self.id,
             name: self.name,
-            claimed: self.has_password,
+            claimed,
             access: Access {
                 every_library: policy.every_library,
                 libraries: policy.libraries,
@@ -354,9 +379,7 @@ async fn standing(jellyfin: &Jellyfin, signed: &Signed) -> Result<bool, Failure>
         "whether the account still stands could not be read",
     )?;
 
-    Ok(held.id == signed.id
-        && held.has_password
-        && held.policy.is_none_or(|policy| !policy.disabled))
+    Ok(held.id == signed.id && held.claimed() && held.policy.is_none_or(|policy| !policy.disabled))
 }
 
 const WITHDRAWN: u16 = 401;
