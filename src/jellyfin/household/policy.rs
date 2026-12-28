@@ -1,6 +1,6 @@
 use super::super::Jellyfin;
 use super::AccountResource;
-use lemonfiber_ports::http::Method;
+use lemonfiber_ports::http::{Method, Response};
 use lemonfiber_ports::service::{Allowed, Failure, Unrated};
 
 const EVERY_LIBRARY: &str = "EnableAllFolders";
@@ -29,7 +29,7 @@ pub(super) enum Edit<'a> {
     /// Switched on, its wrong passwords forgotten, bounded from here on, and narrowed to
     /// what was chosen.
     Claimable(&'a Allowed),
-    /// Switched off, and kept.
+    /// Switched off, and kept: no administrator any more first, where it was one.
     Suspend,
 }
 
@@ -49,13 +49,39 @@ pub(super) async fn rewritten(
         .decode(&response, "what the account is allowed could not be read")?;
 
     let mut policy = held.policy;
+    let administered = matches!(edit, Edit::Suspend)
+        && policy.get(ADMINISTRATOR) == Some(&serde_json::Value::Bool(true));
+    if administered {
+        policy.insert(ADMINISTRATOR.to_owned(), false.into());
+        let response = written(jellyfin, id, &policy).await?;
+        if response.status == KEPT {
+            return Err(jellyfin.endpoint().refused(STILL_ADMINISTERS));
+        }
+        jellyfin.endpoint().expect_success(&response)?;
+    }
     edited(&mut policy, edit);
 
-    let body = serde_json::Value::Object(policy).to_string();
-    let response = jellyfin
-        .as_admin(Method::Post, &format!("/Users/{id}/Policy"), Some(body))
-        .await?;
-    jellyfin.endpoint().expect_success(&response)
+    let done = written(jellyfin, id, &policy)
+        .await
+        .and_then(|response| jellyfin.endpoint().expect_success(&response));
+    done.map_err(|why| {
+        if administered {
+            let detail = format!("{STILL_ON}: {why}");
+            jellyfin.endpoint().refused(&detail)
+        } else {
+            why
+        }
+    })
+}
+
+async fn written(
+    jellyfin: &Jellyfin,
+    id: &str,
+    policy: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Response, Failure> {
+    let body = serde_json::Value::Object(policy.clone()).to_string();
+    let path = format!("/Users/{id}/Policy");
+    jellyfin.as_admin(Method::Post, &path, Some(body)).await
 }
 
 fn edited(policy: &mut serde_json::Map<String, serde_json::Value>, edit: &Edit<'_>) {
@@ -89,6 +115,18 @@ fn narrowed(policy: &mut serde_json::Map<String, serde_json::Value>, allowed: &A
         policy.insert(UNRATED.to_owned(), kinds.into());
     }
 }
+
+const ADMINISTRATOR: &str = "IsAdministrator";
+
+/// What Jellyfin answers where the role is asked of the only account that has it.
+const KEPT: u16 = 403;
+
+const STILL_ADMINISTERS: &str = "the account administers Jellyfin and is still switched on: \
+     Jellyfin did not let the role be taken from it, as it does not from the only account \
+     that has it";
+
+const STILL_ON: &str = "the account administers Jellyfin no more and is still switched on, so \
+     ask again";
 
 const DISABLED: &str = "IsDisabled";
 
