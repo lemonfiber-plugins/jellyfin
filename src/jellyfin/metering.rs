@@ -69,14 +69,19 @@ const PLAYED: [(&str, Played); 4] = [
 
 /// How many of each kind Jellyfin says its library holds.
 #[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
 struct Library {
-    movie_count: u64,
-    series_count: u64,
-    episode_count: u64,
-    album_count: u64,
-    song_count: u64,
-    book_count: u64,
+    #[serde(rename = "MovieCount")]
+    movie: u64,
+    #[serde(rename = "SeriesCount")]
+    series: u64,
+    #[serde(rename = "EpisodeCount")]
+    episode: u64,
+    #[serde(rename = "AlbumCount")]
+    album: u64,
+    #[serde(rename = "SongCount")]
+    song: u64,
+    #[serde(rename = "BookCount")]
+    book: u64,
 }
 
 /// The page counted from one Jellyfin, with its library as last counted.
@@ -182,12 +187,12 @@ impl Jellyfin {
             help: "How many items Jellyfin's library holds, by kind.",
             label: "kind",
             samples: vec![
-                ("film", library.movie_count),
-                ("series", library.series_count),
-                ("episode", library.episode_count),
-                ("album", library.album_count),
-                ("song", library.song_count),
-                ("book", library.book_count),
+                ("film", library.movie),
+                ("series", library.series),
+                ("episode", library.episode),
+                ("album", library.album),
+                ("song", library.song),
+                ("book", library.book),
             ],
         })
     }
