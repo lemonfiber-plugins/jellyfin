@@ -1,17 +1,19 @@
 use async_trait::async_trait;
 use serde::Deserialize;
 
-use super::{Family, Jellyfin};
+use super::{Family, Jellyfin, SERVICE};
 use crate::credential::Credential;
 use crate::shape::an_id;
 use adapter_kit_jellyfin::client::{Opened, SETUP_DEVICE};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, MediaServer};
 
+/// What Jellyfin tells anybody of itself. What answers in its place while it starts says
+/// nothing under this name of whether its first run is done.
 #[derive(Deserialize)]
 struct PublicInfo {
-    #[serde(rename = "StartupWizardCompleted", default)]
-    startup_wizard_completed: bool,
+    #[serde(rename = "StartupWizardCompleted")]
+    startup_wizard_completed: Option<bool>,
 }
 
 #[async_trait]
@@ -24,7 +26,10 @@ impl MediaServer for Jellyfin {
         let info: PublicInfo = self
             .endpoint()
             .decode(&response, "the public system info could not be read")?;
-        Ok(info.startup_wizard_completed)
+        info.startup_wizard_completed
+            .ok_or_else(|| Failure::Unavailable {
+                service: SERVICE.to_owned(),
+            })
     }
 
     async fn replace_admin_password(&self, replacement: &str) -> Result<(), Failure> {
