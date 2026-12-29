@@ -53,6 +53,14 @@ shape       = "render"
 from = "cache"
 to   = "/cache"
 
+# A Jellyfin somebody runs themselves may stand in this one's place: from 10.11 on, whose
+# age limits and first sign-in work as this adapter asks for them. It says which server it
+# is to anybody, at the path below.
+[service.own]
+from    = "10.11"
+majors  = [10]
+told_at = { path = "/System/Info/Public", id = "/Id", version = "/Version", name = "/ServerName" }
+
 [[service]]
 id          = "jellyfin-adapter"
 name        = "Jellyfin adapter"
@@ -64,7 +72,7 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's media.serve and identity.source contracts by calling Jellyfin, beside it, with the key lemonfiber minted for it."
 config_path = "/config"
 listens     = 8080
-speaks      = ["media.serve@1.9", "identity.source@1"]
+speaks      = ["media.serve@1.9", "identity.source@1", "server.connect@1"]
 fronts      = "jellyfin"
 provides    = ["media.serve", "identity.source"]
 metrics     = { port = 8080, path = "/metrics", series = ["lemonfiber_jellyfin_streams", "lemonfiber_jellyfin_library_items"] }

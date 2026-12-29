@@ -10,7 +10,7 @@
 ## What this repo is
 
 Jellyfin as a first-party lemonfiber plugin (ADR-0041, ADR-0042): `plugin.toml`,
-and the adapter that speaks the `media.serve@1` and `identity.source@1` contracts
+and the adapter that speaks the `media.serve@1`, `identity.source@1` and `server.connect@1` contracts
 in front of Jellyfin. The adapter is the Rust crate at the root, built on
 `lemonfiber-adapter-kit` from the core and on `adapter-kit-jellyfin`, the client
 the Jellyfin and Emby adapters share, each at the commit `Cargo.toml` pins, into
