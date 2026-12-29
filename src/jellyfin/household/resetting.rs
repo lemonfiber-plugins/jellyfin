@@ -64,13 +64,14 @@ pub(super) async fn reset(
     if account.name.to_lowercase() == jellyfin.credential()?.username.to_lowercase() {
         return Err(jellyfin.endpoint().refused(OUR_OWN));
     }
-    if policy.is_some_and(|policy| policy.administrator) {
-        if !owed {
-            return Err(jellyfin.endpoint().refused(NOT_OWED));
-        }
-        demoted(jellyfin, id).await?;
+    let administers = policy.is_some_and(|policy| policy.administrator);
+    if administers && !owed {
+        return Err(jellyfin.endpoint().refused(NOT_OWED));
     }
     jellyfin.untried(id)?;
+    if administers {
+        demoted(jellyfin, id).await?;
+    }
     policy::rewritten(jellyfin, id, &Edit::Shut).await?;
     worded(jellyfin, id, password).await?;
     policy::rewritten(jellyfin, id, &Edit::Open).await?;
@@ -84,9 +85,8 @@ pub(super) async fn reset(
 /// Take the administrator's right from the account `id`.
 async fn demoted(jellyfin: &Jellyfin, id: &str) -> Result<(), Failure> {
     match policy::rewritten(jellyfin, id, &Edit::Demote).await {
-        Err(unasked @ Failure::Unavailable { .. }) => Err(unasked),
-        Err(_) => Err(jellyfin.endpoint().refused(KEEPS_THE_RIGHT)),
-        Ok(()) => Ok(()),
+        Err(Failure::Unauthorised { .. }) => Err(jellyfin.endpoint().refused(KEEPS_THE_RIGHT)),
+        answered => answered,
     }
 }
 
