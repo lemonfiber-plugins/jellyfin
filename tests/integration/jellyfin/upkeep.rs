@@ -103,6 +103,74 @@ async fn a_count_the_media_server_will_not_give_is_refused() {
     ));
 }
 
+const UNFILED: &str = r#"{"Items":[],"TotalRecordCount":0,"StartIndex":0}"#;
+
+fn naming(series: &[Option<&str>]) -> Answer {
+    let items: Vec<String> = series
+        .iter()
+        .map(|series| {
+            series.map_or_else(
+                || r#"{"Type":"Episode"}"#.to_owned(),
+                |id| format!(r#"{{"Type":"Episode","SeriesId":"{id}"}}"#),
+            )
+        })
+        .collect();
+    Answer::reply(200, format!(r#"{{"Items":[{}]}}"#, items.join(",")))
+}
+
+fn counted(held: Option<Vec<SeriesHeld>>) -> Option<Vec<(u32, u32)>> {
+    held.map(|held| held.iter().map(|one| (one.seasons, one.episodes)).collect())
+}
+
+#[tokio::test]
+async fn a_series_no_episode_is_filed_under_answers_the_episodes_that_name_it() {
+    let full = vec![Some(BROKEN); 1_000];
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(200, SERIES),
+        Answer::reply(200, UNFILED),
+        naming(&full),
+        naming(&[Some(BROKEN), Some("another"), None]),
+    ]);
+    let held = reader(&fake).series_held(50).await.ok();
+    assert_eq!(counted(held), Some(vec![(0, 1_001), (2, 19)]));
+    let pages: Vec<String> = asked(&fake).into_iter().skip(2).map(|one| one.1).collect();
+    let page = |start: u32| {
+        format!(
+            "http://127.0.0.1:8096/Items?Recursive=true&IncludeItemTypes=Episode\
+             &IsMissing=false&EnableImages=false&EnableUserData=false\
+             &EnableTotalRecordCount=false&SortBy=DateCreated%2CSortName\
+             &StartIndex={start}&Limit=1000"
+        )
+    };
+    assert_eq!(pages, [page(0), page(1_000)]);
+}
+
+#[tokio::test]
+async fn a_series_no_episode_names_holds_none() {
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, SIGNED_IN),
+        Answer::reply(200, SERIES),
+        Answer::reply(200, UNFILED),
+        naming(&[Some("another")]),
+    ]);
+    let held = reader(&fake).series_held(50).await.ok();
+    assert_eq!(counted(held), Some(vec![(0, 0), (2, 19)]));
+}
+
+#[tokio::test]
+async fn episodes_the_media_server_will_not_list_are_a_failure_and_not_none() {
+    for unread in [Answer::reply(500, ""), Answer::reply(200, "{}")] {
+        let fake = Fake::in_turn(vec![
+            Answer::reply(200, SIGNED_IN),
+            Answer::reply(200, SERIES),
+            Answer::reply(200, UNFILED),
+            unread,
+        ]);
+        assert!(reader(&fake).series_held(50).await.is_err());
+    }
+}
+
 #[tokio::test]
 async fn a_series_with_seasons_missing_its_episode_count_is_read_as_holding_none() {
     let fake = Fake::in_turn(vec![
@@ -123,7 +191,7 @@ async fn a_series_with_seasons_missing_its_episode_count_is_read_as_holding_none
 }
 
 #[tokio::test]
-async fn a_refresh_reads_the_series_and_everything_under_it_again_and_keeps_edits() {
+async fn a_refresh_looks_for_files_alone_and_asks_for_no_details_and_no_pictures() {
     let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(204, "")]);
     let answered = serve::dispatch(
         &reader(&fake),
@@ -137,8 +205,8 @@ async fn a_refresh_reads_the_series_and_everything_under_it_again_and_keeps_edit
         vec![(
             Method::Post,
             format!(
-                "http://127.0.0.1:8096/Items/{BROKEN}/Refresh?Recursive=true\
-                 &MetadataRefreshMode=FullRefresh&ImageRefreshMode=Default\
+                "http://127.0.0.1:8096/Items/{BROKEN}/Refresh?Recursive=false\
+                 &MetadataRefreshMode=None&ImageRefreshMode=None\
                  &ReplaceAllMetadata=false&ReplaceAllImages=false"
             )
         )]
