@@ -1,0 +1,26 @@
+name: probe-cure
+on:
+  push:
+    branches: ['probe/libraries-cure*']
+permissions:
+  contents: read
+jobs:
+  live:
+    name: ${{ matrix.how }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [12-start, 12-busy, 10-busy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -q > /dev/null && sudo apt-get install -yq ffmpeg > /dev/null
+          sudo mkdir -p /srv/here && sudo chown "$(id -u):$(id -g)" /srv/here
+      - env:
+          HOW: ${{ matrix.how }}
+        run: python3 -u probe/cure.py "${HOW}"
