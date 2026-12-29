@@ -1,0 +1,19 @@
+name: probe-tests
+on:
+  push:
+    branches: [probe/counted-by-name]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all --check
+      - if: "!cancelled()"
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: "!cancelled()"
+        run: cargo test --locked --no-fail-fast
