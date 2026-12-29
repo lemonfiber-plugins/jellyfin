@@ -40,6 +40,9 @@ pub(super) enum Edit<'a> {
     Open,
     /// An administrator, and otherwise as it was.
     Promote,
+    /// Locked after so many wrong passwords counted from none, where it is neither locked
+    /// after a number already nor held closed.
+    LockAfter(u32),
     /// What a hold set aside put back, its wrong passwords forgotten.
     Unhold(&'a HoldAside),
 }
@@ -121,6 +124,17 @@ fn edited(policy: &mut serde_json::Map<String, serde_json::Value>, edit: &Edit<'
         }
         Edit::Promote => {
             policy.insert(ADMINISTRATOR.to_owned(), true.into());
+        }
+        Edit::LockAfter(wrong) => {
+            let named = policy.get(WRONG_BEFORE_LOCKOUT);
+            let is_never = named.and_then(serde_json::Value::as_i64) == Some(super::NEVER_LOCKED);
+            let provider = policy.get(PROVIDER).and_then(serde_json::Value::as_str);
+            let is_closed = provider
+                .is_some_and(|named| named.eq_ignore_ascii_case(super::opening::CLOSED_PROVIDER));
+            if is_never && !is_closed {
+                policy.insert(WRONG_BEFORE_LOCKOUT.to_owned(), (*wrong).into());
+                policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
+            }
         }
         Edit::Unhold(aside) => {
             policy.insert(PROVIDER.to_owned(), aside.provider.clone().into());

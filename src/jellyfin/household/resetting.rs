@@ -6,7 +6,7 @@
 //! off or opens with that password alone, and the same reset again finishes it.
 
 use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{Failure, HoldAside};
+use lemonfiber_ports::service::{Failure, HoldAside, Locks};
 
 use super::opening::CLOSED_PROVIDER;
 use super::policy::{self, Edit};
@@ -32,6 +32,16 @@ const NOT_PROVEN: &str = "Jellyfin refused the new password at a sign-in, as it 
 
 const STILL_ON: &str = "Jellyfin refused the new password at a sign-in, and the account could \
      not be switched off again";
+
+const NO_NUMBER: &str = "an account is locked after one wrong password at the least";
+
+const KEEPS_NO_LOCK: &str = "this Jellyfin does not say that it is of a release that keeps an \
+     account locked after wrong passwords, which is 12 or newer";
+
+const HELD_CLOSED: &str = "the account is held closed for the moment, and nothing was changed";
+
+const NO_NUMBER_READ: &str = "after how many wrong passwords Jellyfin locks the account does not \
+     read, and nothing was changed";
 
 /// The account `id`, as Jellyfin holds it.
 async fn held(jellyfin: &Jellyfin, id: &str) -> Result<UserResource, Failure> {
@@ -123,6 +133,32 @@ async fn proved(
     );
     let response = jellyfin.endpoint().send(&leaving).await?;
     jellyfin.endpoint().expect_success(&response)
+}
+
+/// Have Jellyfin lock the account `id`, which it never locks, after `wrong` wrong passwords
+/// counted from none.
+pub(super) async fn lock_after(jellyfin: &Jellyfin, id: &str, wrong: u32) -> Result<(), Failure> {
+    if wrong == 0 {
+        return Err(jellyfin.endpoint().refused(NO_NUMBER));
+    }
+    if !super::major(jellyfin)
+        .await
+        .is_some_and(|major| major >= super::LOCKS_FROM)
+    {
+        return Err(Family::unsupported(KEEPS_NO_LOCK));
+    }
+    let account = held(jellyfin, id).await?;
+    let policy = account.policy.as_ref();
+    if policy.is_some_and(PolicyResource::closed) {
+        return Err(jellyfin.endpoint().refused(HELD_CLOSED));
+    }
+    match policy.and_then(PolicyResource::locks) {
+        Some(Locks::After { .. }) => return Ok(()),
+        Some(Locks::Never) => {}
+        None => return Err(jellyfin.endpoint().refused(NO_NUMBER_READ)),
+    }
+    jellyfin.untried(id)?;
+    policy::rewritten(jellyfin, id, &Edit::LockAfter(wrong)).await
 }
 
 #[derive(serde::Deserialize)]

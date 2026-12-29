@@ -159,7 +159,7 @@ impl House {
                     "Date".to_owned(),
                     "Tue, 29 Dec 2026 00:48:15 GMT".to_owned(),
                 )],
-                ..reply(200, "{}")
+                ..reply(200, r#"{"Version":"12.4.0"}"#)
             },
             (Method::Get, "/Auth/Providers") => {
                 reply(200, format!(r#"[{{"Name":"Default","Id":"{OWN}"}}]"#))
@@ -489,6 +489,96 @@ async fn lifting_a_hold_puts_back_what_was_set_aside_and_switches_nothing_on() {
         held.wrong = 0;
         held.allowed = 7;
         assert_eq!(ana(&house), held);
+    }
+}
+
+#[tokio::test]
+async fn an_account_never_locked_is_locked_after_the_number_counted_from_none() {
+    for off in [false, true] {
+        let mut never = Account::named(ANA, "ana", OLD);
+        never.allowed = -1;
+        never.wrong = 7;
+        never.off = off;
+        let house = house(never.clone());
+
+        assert!(asking(&house).lock_after(ANA, 5).await.is_ok());
+
+        never.allowed = 5;
+        never.wrong = 0;
+        assert_eq!(ana(&house), never);
+    }
+}
+
+#[tokio::test]
+async fn a_number_that_is_there_stays_and_an_account_held_closed_is_refused() {
+    let mut numbered = Account::named(ANA, "ana", OLD);
+    numbered.allowed = 9;
+    numbered.wrong = 3;
+    let mut closed = Account::named(ANA, "ana", OLD);
+    closed.allowed = -1;
+    REFUSING.clone_into(&mut closed.provider);
+
+    let there = house(numbered.clone());
+    assert!(asking(&there).lock_after(ANA, 5).await.is_ok());
+    assert_eq!(ana(&there), numbered);
+    assert!(detail(asking(&there).lock_after(ANA, 0).await).contains("at the least"));
+    assert!(detail(asking(&there).lock_after("../ana", 5).await).contains("an account"));
+
+    let held = house(closed.clone());
+    assert!(detail(asking(&held).lock_after(ANA, 5).await).contains("held closed"));
+    assert_eq!(ana(&held), closed);
+
+    let mut unread = Account::named(ANA, "ana", OLD);
+    unread.allowed = -7;
+    let odd = house(unread.clone());
+    assert!(detail(asking(&odd).lock_after(ANA, 5).await).contains("does not read"));
+    assert_eq!(ana(&odd), unread);
+    for house in [there, held, odd] {
+        assert_eq!(seen(&house, |house| house.changes), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_number_set_between_the_reading_and_the_write_stays() {
+    let mut never = Account::named(ANA, "ana", OLD);
+    never.allowed = -1;
+    never.wrong = 3;
+    let house = house(never);
+    let shared = Arc::clone(&house);
+    let reads = Mutex::new(0);
+    let fake = Fake::handing(move |request| {
+        let is_read = request.method == Method::Get && request.url.ends_with(ANA);
+        let mut reads = reads.lock().unwrap_or_else(PoisonError::into_inner);
+        *reads += usize::from(is_read);
+        let is_second = is_read && *reads == 2;
+        let answered = seen(&shared, |house| {
+            for account in house
+                .accounts
+                .iter_mut()
+                .filter(|one| is_second && one.id == ANA)
+            {
+                account.allowed = 9;
+            }
+            house.answer(&request)
+        });
+        Box::pin(async move { Ok(answered) })
+    });
+    assert!(reader(&fake).lock_after(ANA, 5).await.is_ok());
+    assert_eq!((ana(&house).allowed, ana(&house).wrong), (9, 3));
+}
+
+#[tokio::test]
+async fn a_release_that_keeps_no_lock_is_not_given_a_number() {
+    for release in [r#"{"Version":"10.11.11"}"#, "{}"] {
+        let fake = Fake::by_path(vec![(
+            "/System/Info/Public",
+            lemonfiber_fixtures::http::Answer::reply(200, release),
+        )]);
+        assert!(matches!(
+            reader(&fake).lock_after(ANA, 5).await,
+            Err(Failure::Unsupported { .. })
+        ));
+        assert_eq!(fake.requests().len(), 1);
     }
 }
 

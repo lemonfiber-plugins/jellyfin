@@ -26,7 +26,7 @@ include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 const MEDIA_SERVE_MINOR: u32 = 9;
 
 /// The minor of `identity.source` this adapter answers.
-const IDENTITY_MINOR: u32 = 3;
+const IDENTITY_MINOR: u32 = 4;
 
 /// What this adapter says it is: the contracts it speaks and the release it supports.
 #[must_use]

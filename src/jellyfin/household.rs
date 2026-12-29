@@ -16,7 +16,7 @@ use adapter_kit_jellyfin::recounting::Activity;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{
-    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Member,
+    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Locks, Member,
     NamedLibrary, Opening, PasswordChanged, PasswordsChanged, Playback, Session, SignInCode,
     Signed, Unrated,
 };
@@ -72,9 +72,25 @@ struct PolicyResource {
     disabled: bool,
     #[serde(rename = "AuthenticationProviderId", default)]
     provider: Option<String>,
+    #[serde(rename = "LoginAttemptsBeforeLockout", default)]
+    wrong_allowed: Option<i64>,
 }
 
 impl PolicyResource {
+    /// What Jellyfin does with the account after wrong passwords, or nothing where its policy
+    /// names no number that says so or the account is held closed, its number set aside.
+    fn locks(&self) -> Option<Locks> {
+        match self.wrong_allowed {
+            _ if self.closed() => None,
+            Some(NEVER_LOCKED) => Some(Locks::Never),
+            Some(wrong) => u32::try_from(wrong)
+                .ok()
+                .filter(|wrong| *wrong > 0)
+                .map(|wrong| Locks::After { wrong }),
+            None => None,
+        }
+    }
+
     /// Whether no password opens the account, whatever it is.
     fn closed(&self) -> bool {
         self.provider
@@ -111,6 +127,7 @@ impl UserResource {
             name: self.name,
             claimed,
             tells_password: false,
+            locks: None,
             access: Access {
                 every_library: policy.every_library,
                 libraries: policy.libraries,
@@ -177,6 +194,9 @@ struct FoldersResource {
 
 const RATINGS: &str = "/Localization/ParentalRatings";
 
+/// How many wrong passwords an account Jellyfin never locks is allowed, in its policy.
+const NEVER_LOCKED: i64 = -1;
+
 /// Why no account is given a password that is none.
 const NO_PASSWORD: &str = "no password was given for the account";
 
@@ -191,12 +211,19 @@ impl Household for Jellyfin {
         let held: Vec<UserResource> = self
             .endpoint()
             .decode(&response, "the household's accounts could not be read")?;
-        let tells_password = tells_password(self).await;
+        let major = major(self).await;
         Ok(held
             .into_iter()
-            .map(|user| Member {
-                tells_password,
-                ..user.member()
+            .map(|user| {
+                let policy = user.policy.as_ref();
+                let locks = policy
+                    .filter(|_| major.is_some_and(|major| major >= LOCKS_FROM))
+                    .and_then(PolicyResource::locks);
+                Member {
+                    tells_password: major.is_some_and(|major| major < LOCKS_FROM),
+                    locks,
+                    ..user.member()
+                }
             })
             .collect())
     }
@@ -239,6 +266,10 @@ impl Household for Jellyfin {
 
     async fn reset(&self, id: &str, password: &str, owed: bool) -> Result<(), Failure> {
         resetting::reset(self, id, password, owed).await
+    }
+
+    async fn lock_after(&self, id: &str, wrong: u32) -> Result<(), Failure> {
+        resetting::lock_after(self, id, wrong).await
     }
 
     async fn unhold(&self, id: &str, aside: &HoldAside) -> Result<(), Failure> {
@@ -438,8 +469,9 @@ impl Making for Jellyfin {
     }
 }
 
-/// The first major release of Jellyfin that answers for every account that it has a password.
-const TELLS_NO_PASSWORD_FROM: u64 = 12;
+/// The first major release of Jellyfin that answers for every account that it has a password,
+/// and the first that keeps an account locked after wrong passwords.
+const LOCKS_FROM: u64 = 12;
 
 #[derive(serde::Deserialize)]
 struct ReleaseResource {
@@ -447,19 +479,15 @@ struct ReleaseResource {
     version: String,
 }
 
-/// Whether this Jellyfin says of an account whether it has a password, which one that does
-/// not name its release is not taken to.
-async fn tells_password(jellyfin: &Jellyfin) -> bool {
+/// The major release this Jellyfin is, where it names one.
+async fn major(jellyfin: &Jellyfin) -> Option<u64> {
     let request = jellyfin.request(Method::Get, "/System/Info/Public", None);
-    let Ok(response) = jellyfin.endpoint().send(&request).await else {
-        return false;
-    };
-    jellyfin
+    let response = jellyfin.endpoint().send(&request).await.ok()?;
+    let release: ReleaseResource = jellyfin
         .endpoint()
-        .decode::<ReleaseResource>(&response, "the release could not be read")
-        .ok()
-        .and_then(|release| release.version.split('.').next()?.parse::<u64>().ok())
-        .is_some_and(|major| major < TELLS_NO_PASSWORD_FROM)
+        .decode(&response, "the release could not be read")
+        .ok()?;
+    release.version.split('.').next()?.parse().ok()
 }
 
 /// The account Jellyfin makes where it is asked for `asked`.

@@ -64,7 +64,7 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's media.serve and identity.source contracts by calling Jellyfin, beside it, with the key lemonfiber minted for it."
 config_path = "/config"
 listens     = 8080
-speaks      = ["media.serve@1.9", "identity.source@1.3"]
+speaks      = ["media.serve@1.9", "identity.source@1.4"]
 fronts      = "jellyfin"
 provides    = ["media.serve", "identity.source"]
 metrics     = { port = 8080, path = "/metrics", series = ["lemonfiber_jellyfin_streams", "lemonfiber_jellyfin_library_items"] }

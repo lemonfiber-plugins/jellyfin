@@ -2,7 +2,7 @@ use super::{hers, jellyfin, not_hers, reader, HOUSEHOLD, SIGNED_IN, SIGNED_IN_AS
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::Household;
-use lemonfiber_ports::service::{Failure, PasswordChanged, PasswordsChanged, Signed};
+use lemonfiber_ports::service::{Failure, Locks, PasswordChanged, PasswordsChanged, Signed};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -588,4 +588,56 @@ async fn an_account_tells_its_password_only_at_a_release_that_answers_truly_of_i
     ]);
     let held = reader(&silent).household().await.unwrap_or_default();
     assert!(held.len() == 2 && held.iter().all(|one| !one.tells_password));
+}
+
+#[tokio::test]
+async fn what_locks_an_account_is_said_where_the_release_keeps_the_lock_and_the_policy_says_it() {
+    let closed = "Jellyfin.Server.Implementations.Users.InvalidAuthProvider";
+    let after = |wrong| Some(Locks::After { wrong });
+    for (release, policy, locks) in [
+        (
+            "12.4.0",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            after(5),
+        ),
+        (
+            "12.4.0",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": -1 }),
+            Some(Locks::Never),
+        ),
+        (
+            "12.4.0",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 0 }),
+            None,
+        ),
+        ("12.4.0", serde_json::json!({}), None),
+        (
+            "12.4.0",
+            serde_json::json!({
+                "LoginAttemptsBeforeLockout": -1, "AuthenticationProviderId": closed,
+            }),
+            None,
+        ),
+        (
+            "10.11.11",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            None,
+        ),
+    ] {
+        let account = without_a_password(&policy);
+        let fake = Fake::by_path(vec![
+            ("/Users/AuthenticateByName", Answer::reply(200, SIGNED_IN)),
+            (
+                "/System/Info/Public",
+                Answer::reply(200, format!(r#"{{"Version":"{release}"}}"#)),
+            ),
+            ("/Users", Answer::reply(200, format!("[{account}]"))),
+        ]);
+        let held = reader(&fake).household().await.unwrap_or_default();
+        assert_eq!(
+            held.iter().map(|one| one.locks).collect::<Vec<_>>(),
+            [locks],
+            "{release} {policy}"
+        );
+    }
 }
