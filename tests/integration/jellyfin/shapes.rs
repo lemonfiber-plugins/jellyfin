@@ -1,9 +1,9 @@
-use lemonfiber_fixtures::http::{Answer, Fake};
+use lemonfiber_fixtures::http::Fake;
 use lemonfiber_ports::service::{
     Allowed, Failure, Household as _, HowFar, Picture, Screening as _, Signed, Upkeep as _,
 };
 
-use super::{reader, SIGNED_IN};
+use super::reader;
 
 const WALKING: &str = "../System/Restart";
 
