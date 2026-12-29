@@ -83,6 +83,16 @@ async fn a_library_is_added_for_a_folder_no_library_reads_and_one_that_does_is_l
             ),
         ]
     );
+    let options = fake
+        .requests()
+        .into_iter()
+        .find(|asked| asked.url.contains("/Library/VirtualFolders?"))
+        .and_then(|asked| asked.body)
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok());
+    assert_eq!(
+        options,
+        Some(serde_json::json!({ "LibraryOptions": { "EnableRealtimeMonitor": true } }))
+    );
 }
 
 #[tokio::test]
