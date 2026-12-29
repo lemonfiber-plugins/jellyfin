@@ -153,7 +153,7 @@ pub(super) async fn lock_after(jellyfin: &Jellyfin, id: &str, wrong: u32) -> Res
     match policy.and_then(PolicyResource::locks) {
         Some(Locks::After { .. }) => return Ok(()),
         Some(Locks::Never) => {}
-        None => return Err(jellyfin.endpoint().refused(NO_NUMBER_READ)),
+        _ => return Err(jellyfin.endpoint().refused(NO_NUMBER_READ)),
     }
     jellyfin.untried(id)?;
     policy::rewritten(jellyfin, id, &Edit::LockAfter(wrong)).await
