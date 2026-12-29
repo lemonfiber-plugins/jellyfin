@@ -32,7 +32,7 @@ struct Account {
     wrong: i64,
     allowed: i64,
     outside_its_hours: bool,
-    used: bool,
+    used: Option<&'static str>,
     sessions: Vec<String>,
 }
 
@@ -48,7 +48,7 @@ impl Account {
             wrong: 0,
             allowed: 5,
             outside_its_hours: false,
-            used: false,
+            used: None,
             sessions: Vec::new(),
         }
     }
@@ -67,8 +67,8 @@ impl Account {
                 "LoginAttemptsBeforeLockout": self.allowed, "EnableRemoteAccess": false,
             },
         });
-        if let Some(held) = held.as_object_mut().filter(|_| self.used) {
-            held.insert("LastActivityDate".to_owned(), "2026-12-01T00:00:00Z".into());
+        if let (Some(held), Some(at)) = (held.as_object_mut(), self.used) {
+            held.insert("LastActivityDate".to_owned(), at.into());
         }
         held
     }
@@ -114,6 +114,12 @@ fn ana(house: &Shared) -> Account {
             .cloned()
             .unwrap_or_else(|| Account::named("", "", ""))
     })
+}
+
+/// What `body` holds under `key`, where it is text.
+fn text(body: &serde_json::Value, key: &str) -> String {
+    let held = body.get(key).and_then(serde_json::Value::as_str);
+    held.unwrap_or_default().to_owned()
 }
 
 fn reply(status: u16, body: impl Into<String>) -> Response {
@@ -164,10 +170,12 @@ impl House {
             }
             (Method::Post, "/Users/New") => {
                 self.changes += 1;
-                let said = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
                 let id = "c1d2".repeat(8);
-                self.accounts
-                    .push(Account::named(&id, &said("Name"), &said("Password")));
+                self.accounts.push(Account::named(
+                    &id,
+                    &text(&body, "Name"),
+                    &text(&body, "Password"),
+                ));
                 if self.loses_the_making {
                     return reply(503, "");
                 }
@@ -195,16 +203,13 @@ impl House {
             }
             _ => {
                 self.changes += 1;
-                self.worded(&id, body["NewPw"].as_str().unwrap_or_default())
+                self.worded(&id, &text(&body, "NewPw"))
             }
         }
     }
 
     fn signed_in(&mut self, body: &serde_json::Value) -> Response {
-        let (name, password) = (
-            body["Username"].as_str().unwrap_or_default(),
-            body["Pw"].as_str().unwrap_or_default(),
-        );
+        let (name, password) = (text(body, "Username"), text(body, "Pw"));
         self.opened += 1;
         let token = format!("token{}", self.opened);
         let Some(account) = self.accounts.iter_mut().find(|one| one.name == name) else {
@@ -213,7 +218,7 @@ impl House {
         if account.off || account.outside_its_hours {
             return reply(403, "");
         }
-        if !account.opens(password) {
+        if !account.opens(&password) {
             account.wrong += 1;
             return reply(401, "");
         }
@@ -246,10 +251,7 @@ impl House {
         );
         account.administers = is("IsAdministrator");
         account.off = is("IsDisabled");
-        account.provider = policy["AuthenticationProviderId"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
+        account.provider = text(policy, "AuthenticationProviderId");
         account.wrong = policy["InvalidLoginAttemptCount"]
             .as_i64()
             .unwrap_or_default();
@@ -307,7 +309,7 @@ fn met() -> Vec<(&'static str, Account, bool)> {
         (
             "held",
             with(|ana| {
-                ana.provider = REFUSING.to_owned();
+                REFUSING.clone_into(&mut ana.provider);
                 ana.wrong = 9;
             }),
             false,
@@ -322,7 +324,7 @@ fn met() -> Vec<(&'static str, Account, bool)> {
             "a held administrator",
             with(|ana| {
                 ana.administers = true;
-                ana.provider = REFUSING.to_owned();
+                REFUSING.clone_into(&mut ana.provider);
             }),
             true,
         ),
@@ -540,8 +542,13 @@ async fn an_account_is_given_no_empty_password_and_none_is_made_that_cannot_be_n
 #[tokio::test(start_paused = true)]
 async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs() {
     let noted = |id: &str| {
-        serde_json::json!({ "name": "bea", "before": [OWNER, ANA], "id": id, "left": null })
-            .to_string()
+        serde_json::json!({
+            "making": {
+                "name": "bea", "before": [OWNER, ANA], "begun": null, "id": id, "left": null,
+            },
+            "kept": [],
+        })
+        .to_string()
     };
     for used in [false, true] {
         let dir = Scratch::new("jellyfin-put-right");
@@ -549,7 +556,7 @@ async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs
         let bea = "c1d2".repeat(8);
         seen(&house, |house| {
             let mut made = Account::named(&bea, "bea", "");
-            made.used = used;
+            made.used = used.then_some("2026-12-01T00:00:00Z");
             house.accounts.push(made);
         });
         assert!(std::fs::write(dir.path().join("inviting.json"), noted(&bea)).is_ok());
