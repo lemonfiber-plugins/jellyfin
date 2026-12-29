@@ -1,0 +1,27 @@
+name: probe-own-server-adapter
+on:
+  push:
+    branches: [probe/own-server-adapter]
+permissions:
+  contents: read
+concurrency:
+  group: probe-own-server-adapter
+  cancel-in-progress: true
+jobs:
+  judged:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          components: clippy, rustfmt
+      - name: Tests
+        run: cargo test --no-fail-fast
+      - name: Format and clippy
+        if: "!cancelled()"
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
