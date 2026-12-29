@@ -1,0 +1,27 @@
+name: probe-jellyfin-12-door
+on:
+  push:
+    branches: [probe/jellyfin-12-door]
+permissions:
+  contents: read
+concurrency:
+  group: probe-jellyfin-12-door
+  cancel-in-progress: true
+jobs:
+  live:
+    name: Jellyfin behind the door
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip -q install playwright && /tmp/venv/bin/playwright install --with-deps chromium > /tmp/pw.log 2>&1 || tail -20 /tmp/pw.log
+          /tmp/venv/bin/python -u probe/door.py jellyfin 'docker.io/jellyfin/jellyfin@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771'
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: page.png
