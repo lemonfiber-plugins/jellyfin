@@ -31,5 +31,6 @@ requirement = [
   { id = "F14-R26", state = "done", evidence = ["src/jellyfin/setup.rs::async fn opened_by", "tests/integration/jellyfin/setting_up.rs::a_first_run_cut_off_before_its_last_step_is_finished_with_the_same_password", "tests/integration/jellyfin/setting_up.rs::a_first_account_another_password_opens_is_left_alone_and_said", "conformance/identity.source@1/create_admin-answers.json"] },
   { id = "ARCH-R30", state = "done", evidence = ["plugin.toml::shape       = \"render\""] },
   { id = "ARCH-R988", state = "done", evidence = ["tests/conformance.rs::every_case_the_manifest_declares_passes_the_judge_the_core_reads_recordings_with", "tests/conformance.rs::the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it"] },
+  { id = "ARCH-R1045", state = "done", evidence = ["src/jellyfin/declared.rs::const FIRST_SETUP", "tests/integration/jellyfin/declaring.rs::a_picture_found_by_a_name_the_splash_screen_and_the_first_setup_are_refused_unasked", "tests/integration/jellyfin/declaring/door.rs::a_guard_enforcing_the_declaration_answers_every_case_of_the_door_as_the_door_does", "conformance/media.serve@1/declared-answers.json"] },
   { id = "ARCH-R1052", state = "done", evidence = ["src/jellyfin/furnishing.rs", "tests/integration/jellyfin/furnishing.rs::a_library_is_added_for_a_folder_no_library_reads_and_one_that_does_is_left_alone"] },
 ]
