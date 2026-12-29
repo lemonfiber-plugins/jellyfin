@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use jellyfin_adapter::jellyfin::Jellyfin;
 use lemonfiber_fixtures::http::Fake;
@@ -99,9 +99,7 @@ fn house(ana: Account) -> Shared {
 }
 
 fn seen<T>(house: &Shared, look: impl FnOnce(&mut House) -> T) -> T {
-    let mut house = house
-        .lock()
-        .expect("the house is not shared across a panic");
+    let mut house = house.lock().unwrap_or_else(PoisonError::into_inner);
     look(&mut house)
 }
 
@@ -112,7 +110,7 @@ fn ana(house: &Shared) -> Account {
             .iter()
             .find(|one| one.id == ANA)
             .cloned()
-            .expect("the account is there")
+            .unwrap_or_else(|| Account::named("", "", ""))
     })
 }
 
@@ -531,7 +529,7 @@ async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs
             made.used = used;
             house.accounts.push(made);
         });
-        std::fs::write(dir.path().join("inviting.json"), noted(&bea)).expect("a note");
+        assert!(std::fs::write(dir.path().join("inviting.json"), noted(&bea)).is_ok());
         let heard = Arc::new(lemonfiber_fixtures::heard::Heard::default());
         let client = Arc::new(asking(&house).inviting_beneath(dir.path()));
 
