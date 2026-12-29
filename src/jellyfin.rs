@@ -19,6 +19,7 @@ mod household;
 mod item;
 mod keys;
 mod library;
+mod looking;
 mod metering;
 mod proxies;
 mod recounting;
@@ -80,6 +81,7 @@ pub struct Jellyfin {
     recounter: std::sync::OnceLock<lemonfiber_adapter_kit::recounting::Recounter>,
     tried: Option<adapter_kit_jellyfin::opening::Notes>,
     inviting: Option<adapter_kit_jellyfin::inviting::Inviting>,
+    covered: std::sync::Mutex<Option<looking::Moment>>,
 }
 
 impl std::ops::Deref for Jellyfin {
@@ -101,6 +103,7 @@ impl Jellyfin {
             recounter: std::sync::OnceLock::new(),
             tried: None,
             inviting: None,
+            covered: std::sync::Mutex::default(),
         }
     }
 
@@ -125,6 +128,21 @@ impl Jellyfin {
         if let Some(inviting) = &self.inviting {
             inviting.put_right(self.as_ref(), narrator.as_ref()).await;
         }
+    }
+
+    /// When the newest library was made that a look this adapter had begin covers.
+    fn covered(&self) -> Option<looking::Moment> {
+        self.covered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_covered(&self, made: looking::Moment) {
+        *self
+            .covered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(made);
     }
 
     /// The same, reaching Jellyfin's internal TLS port at `at` in place of its own host at

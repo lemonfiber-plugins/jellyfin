@@ -29,12 +29,12 @@ tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "
 toml = "1.1"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748", features = ["test-support"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 lemonfiber-fixtures = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748" }
 lemonfiber-plugin = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748" }
-tokio = { version = "1", features = ["test-util"] }
 regex = "1"
 toml = "1.1"
 
