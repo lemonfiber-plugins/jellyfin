@@ -110,6 +110,7 @@ impl UserResource {
             id: self.id,
             name: self.name,
             claimed,
+            tells_password: false,
             access: Access {
                 every_library: policy.every_library,
                 libraries: policy.libraries,
@@ -190,7 +191,14 @@ impl Household for Jellyfin {
         let held: Vec<UserResource> = self
             .endpoint()
             .decode(&response, "the household's accounts could not be read")?;
-        Ok(held.into_iter().map(UserResource::member).collect())
+        let tells_password = tells_password(self).await;
+        Ok(held
+            .into_iter()
+            .map(|user| Member {
+                tells_password,
+                ..user.member()
+            })
+            .collect())
     }
 
     async fn whoever(
@@ -428,6 +436,30 @@ impl Making for Jellyfin {
     async fn switched_off(&self, id: &str) -> Result<(), Failure> {
         self.suspend(id).await
     }
+}
+
+/// The first major release of Jellyfin that answers for every account that it has a password.
+const TELLS_NO_PASSWORD_FROM: u64 = 12;
+
+#[derive(serde::Deserialize)]
+struct ReleaseResource {
+    #[serde(rename = "Version")]
+    version: String,
+}
+
+/// Whether this Jellyfin says of an account whether it has a password, which one that does
+/// not name its release is not taken to.
+async fn tells_password(jellyfin: &Jellyfin) -> bool {
+    let request = jellyfin.request(Method::Get, "/System/Info/Public", None);
+    let Ok(response) = jellyfin.endpoint().send(&request).await else {
+        return false;
+    };
+    jellyfin
+        .endpoint()
+        .decode::<ReleaseResource>(&response, "the release could not be read")
+        .ok()
+        .and_then(|release| release.version.split('.').next()?.parse::<u64>().ok())
+        .is_some_and(|major| major < TELLS_NO_PASSWORD_FROM)
 }
 
 /// The account Jellyfin makes where it is asked for `asked`.

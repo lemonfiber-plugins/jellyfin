@@ -560,3 +560,32 @@ async fn an_account_another_provider_signs_in_counts_as_having_a_password() {
         );
     }
 }
+
+#[tokio::test]
+async fn an_account_tells_its_password_only_at_a_release_that_answers_truly_of_it() {
+    for (release, tells) in [
+        (r#"{"Version":"10.11.11"}"#, true),
+        (r#"{"Version":"12.4.0"}"#, false),
+        (r#"{"Version":"unstable"}"#, false),
+        ("{}", false),
+    ] {
+        let fake = Fake::by_path(vec![
+            ("/Users/AuthenticateByName", Answer::reply(200, SIGNED_IN)),
+            ("/System/Info/Public", Answer::reply(200, release)),
+            ("/Users", Answer::reply(200, HOUSEHOLD)),
+        ]);
+        let held = reader(&fake).household().await.unwrap_or_default();
+        assert_eq!(held.len(), 2);
+        assert!(
+            held.iter().all(|one| one.tells_password == tells),
+            "{release}"
+        );
+    }
+    let silent = Fake::by_path(vec![
+        ("/Users/AuthenticateByName", Answer::reply(200, SIGNED_IN)),
+        ("/System/Info/Public", Answer::Silent),
+        ("/Users", Answer::reply(200, HOUSEHOLD)),
+    ]);
+    let held = reader(&silent).household().await.unwrap_or_default();
+    assert!(held.len() == 2 && held.iter().all(|one| !one.tells_password));
+}
