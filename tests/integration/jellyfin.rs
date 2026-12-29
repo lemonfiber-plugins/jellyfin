@@ -79,6 +79,7 @@ mod proxies;
 mod reads;
 mod recounting;
 mod references;
+mod resetting;
 mod screening;
 mod sessions;
 mod setting_up;

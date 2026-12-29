@@ -1,5 +1,6 @@
 mod opening;
 mod policy;
+mod resetting;
 mod shelf;
 
 use async_trait::async_trait;
@@ -7,13 +8,15 @@ use async_trait::async_trait;
 use super::{item_type, Family, Jellyfin, Speaking};
 use crate::shape::{a_device, a_key, an_id};
 use adapter_kit_jellyfin::client::{Dialect, SIGN_IN};
+use adapter_kit_jellyfin::inviting::Making;
+use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
-use lemonfiber_adapter_kit::endpoint::form_encoded;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{
-    Access, Allowed, Certificate, Failure, Household, Invited, Item, Member, NamedLibrary, Opening,
-    Playback, Session, SignInCode, Signed, Unrated,
+    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Member,
+    NamedLibrary, Opening, PasswordChanged, PasswordsChanged, Playback, Session, SignInCode,
+    Signed, Unrated,
 };
 use lemonfiber_ports::Instant;
 
@@ -70,11 +73,20 @@ struct PolicyResource {
 }
 
 impl PolicyResource {
-    /// Whether another provider than the server's own signs the account in.
-    fn signed_in_elsewhere(&self) -> bool {
+    /// Whether no password opens the account, whatever it is.
+    fn closed(&self) -> bool {
         self.provider
             .as_deref()
-            .is_some_and(|named| !named.is_empty() && !named.eq_ignore_ascii_case(OWN_PROVIDER))
+            .is_some_and(|named| named.eq_ignore_ascii_case(opening::CLOSED_PROVIDER))
+    }
+
+    /// Whether another provider than one of the server's own signs the account in.
+    fn signed_in_elsewhere(&self) -> bool {
+        !self.closed()
+            && self
+                .provider
+                .as_deref()
+                .is_some_and(|named| !named.is_empty() && !named.eq_ignore_ascii_case(OWN_PROVIDER))
     }
 }
 
@@ -108,7 +120,8 @@ impl UserResource {
                 administrator: policy.administrator,
                 disabled: policy.disabled,
             },
-            last_seen: self.last_activity.or(self.last_login),
+            last_seen: self.last_activity.max(self.last_login),
+            last_signed_in: self.last_login,
         }
     }
 }
@@ -159,29 +172,14 @@ struct FoldersResource {
     items: Vec<FolderResource>,
 }
 
-#[derive(serde::Deserialize)]
-struct EntryResource {
-    #[serde(rename = "Type", default)]
-    kind: String,
-    #[serde(rename = "Date", default, deserialize_with = "crate::jellyfin::moment")]
-    date: Option<Instant>,
-    #[serde(rename = "UserId", default)]
-    user: String,
-}
-
-#[derive(serde::Deserialize)]
-struct ActivityResource {
-    #[serde(rename = "Items", default)]
-    items: Vec<EntryResource>,
-}
-
 const RATINGS: &str = "/Localization/ParentalRatings";
+
+/// Why no account is given a password that is none.
+const NO_PASSWORD: &str = "no password was given for the account";
 
 const ACCOUNT_MADE: &str = "UserCreated";
 
 const PASSWORD_MOVED: &str = "UserPasswordChanged";
-
-const AT_ONCE: u32 = 200;
 
 #[async_trait]
 impl Household for Jellyfin {
@@ -214,15 +212,27 @@ impl Household for Jellyfin {
         Err(Family::unsupported(OWN_ACCOUNTS))
     }
 
-    async fn invite(&self, name: &str) -> Result<Member, Failure> {
-        let body = serde_json::json!({ "Name": name }).to_string();
-        let response = self
-            .as_admin(Method::Post, "/Users/New", Some(body))
-            .await?;
-        let made: UserResource = self
-            .endpoint()
-            .decode(&response, "the account could not be read back")?;
-        Ok(made.member())
+    async fn invite(&self, name: &str, password: Option<&str>) -> Result<Member, Failure> {
+        let Some(password) = password else {
+            return made(self, serde_json::json!({ "Name": name })).await;
+        };
+        if password.is_empty() {
+            return Err(self.endpoint().refused(NO_PASSWORD));
+        }
+        let Some(inviting) = &self.inviting else {
+            return Err(self
+                .endpoint()
+                .refused("this adapter has nowhere to note an account being made"));
+        };
+        inviting.invited(self, name, password).await
+    }
+
+    async fn reset(&self, id: &str, password: &str, owed: bool) -> Result<(), Failure> {
+        resetting::reset(self, id, password, owed).await
+    }
+
+    async fn unhold(&self, id: &str, aside: &HoldAside) -> Result<(), Failure> {
+        resetting::unhold(self, id, aside).await
     }
 
     async fn claim(&self, name: &str, password: &str, device: &str) -> Result<bool, Failure> {
@@ -251,29 +261,34 @@ impl Household for Jellyfin {
     }
 
     async fn when_invited(&self, since: Instant) -> Result<Vec<Invited>, Failure> {
-        let since = since
-            .calendar()
-            .map(|text| format!("{text}Z"))
-            .unwrap_or_default();
-        let asked = form_encoded(&[("minDate", &since), ("limit", &AT_ONCE.to_string())]);
-        let path = format!("/System/ActivityLog/Entries?{asked}");
-        let response = self.as_admin(Method::Get, &path, None).await?;
-        let recorded: ActivityResource = self.endpoint().decode(
-            &response,
-            "what the media server recorded could not be read",
-        )?;
+        let recorded = log::since(&self.server, since).await?;
         Ok(recorded
-            .items
+            .entries
             .into_iter()
-            .filter(|entry| {
-                (entry.kind == ACCOUNT_MADE || entry.kind == PASSWORD_MOVED)
-                    && !entry.user.is_empty()
-            })
-            .map(|entry| Invited {
-                member: entry.user,
-                at: entry.date,
+            .filter(|entry| entry.kind == ACCOUNT_MADE || entry.kind == PASSWORD_MOVED)
+            .filter_map(|entry| {
+                let at = entry.at();
+                about(entry.user).map(|member| Invited { member, at })
             })
             .collect())
+    }
+
+    async fn passwords_changed(&self, since: Instant) -> Result<PasswordsChanged, Failure> {
+        let Since {
+            reaches_back,
+            entries,
+        } = log::since(&self.server, since).await?;
+        Ok(PasswordsChanged {
+            reaches_back,
+            changed: entries
+                .into_iter()
+                .filter(|entry| entry.kind == PASSWORD_MOVED)
+                .filter_map(|entry| {
+                    let at = entry.at();
+                    about(entry.user).map(|member| PasswordChanged { member, at })
+                })
+                .collect(),
+        })
     }
 
     async fn ratings(&self) -> Result<Vec<Certificate>, Failure> {
@@ -363,6 +378,53 @@ impl Household for Jellyfin {
             })
             .collect())
     }
+}
+
+#[async_trait]
+impl Making for Jellyfin {
+    fn service(&self) -> &'static str {
+        super::SERVICE
+    }
+
+    async fn accounts(&self) -> Result<Vec<Member>, Failure> {
+        self.household().await
+    }
+
+    async fn made(&self, name: &str, password: &str) -> Result<Member, Failure> {
+        made(
+            self,
+            serde_json::json!({ "Name": name, "Password": password }),
+        )
+        .await
+    }
+
+    async fn finished(&self, _id: &str, _password: &str) -> Result<(), Failure> {
+        Ok(())
+    }
+
+    async fn taken_away(&self, id: &str) -> Result<(), Failure> {
+        self.withdraw(id).await
+    }
+
+    async fn switched_off(&self, id: &str) -> Result<(), Failure> {
+        self.suspend(id).await
+    }
+}
+
+/// The account Jellyfin makes where it is asked for `asked`.
+async fn made(jellyfin: &Jellyfin, asked: serde_json::Value) -> Result<Member, Failure> {
+    let response = jellyfin
+        .as_admin(Method::Post, "/Users/New", Some(asked.to_string()))
+        .await?;
+    let made: UserResource = jellyfin
+        .endpoint()
+        .decode(&response, "the account could not be read back")?;
+    Ok(made.member())
+}
+
+/// The account an entry of the log names, where it names one.
+fn about(user: Option<String>) -> Option<String> {
+    user.filter(|user| an_id(user))
 }
 
 async fn standing(jellyfin: &Jellyfin, signed: &Signed) -> Result<bool, Failure> {

@@ -13,7 +13,8 @@ use super::super::{Jellyfin, Speaking};
 use crate::shape::an_id;
 
 /// The id of the provider that refuses every password.
-const CLOSED_PROVIDER: &str = "Jellyfin.Server.Implementations.Users.InvalidAuthProvider";
+pub(super) const CLOSED_PROVIDER: &str =
+    "Jellyfin.Server.Implementations.Users.InvalidAuthProvider";
 
 /// How often a count a try left changed is put back again until it is.
 const SETTLED_EVERY: Duration = Duration::from_secs(5);

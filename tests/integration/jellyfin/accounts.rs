@@ -2,7 +2,7 @@ use super::{hers, jellyfin, not_hers, reader, HOUSEHOLD, SIGNED_IN, SIGNED_IN_AS
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::Household;
-use lemonfiber_ports::service::{Failure, Signed};
+use lemonfiber_ports::service::{Failure, PasswordChanged, PasswordsChanged, Signed};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -30,7 +30,7 @@ async fn offering_an_account_sends_no_password() {
         Answer::reply(200, r#"{"Id":"1","Name":"ana","HasPassword":false}"#),
     ]);
 
-    let made = reader(&fake).invite("ana").await;
+    let made = reader(&fake).invite("ana", None).await;
 
     assert!(made.is_ok_and(|member| member.name == "ana" && !member.claimed));
     let sent = fake
@@ -108,50 +108,138 @@ async fn a_refused_reset_is_not_reported_as_done() {
     );
 }
 
+/// The moment the logs here are read from.
+const SINCE: &str = "2026-08-27T09:00:00Z";
+
+/// The page of a log holding `entries`, each its number, type, date and account.
+fn log_page(entries: &[(u64, &str, &str, &str)]) -> Answer {
+    let items: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|(id, kind, date, user)| {
+            serde_json::json!({ "Id": id, "Type": kind, "Date": date, "UserId": user })
+        })
+        .collect();
+    Answer::reply(200, serde_json::json!({ "Items": items }).to_string())
+}
+
+/// A Jellyfin answering its log page by page, and nothing after the last.
+fn logging(mut pages: Vec<Answer>) -> Arc<Fake> {
+    pages.insert(0, Answer::reply(200, SIGNED_IN));
+    pages.push(log_page(&[]));
+    Fake::in_turn(pages)
+}
+
+fn since() -> lemonfiber_ports::Instant {
+    lemonfiber_ports::Instant::from_service_text(SINCE).unwrap_or(lemonfiber_ports::Instant::EPOCH)
+}
+
+const ANA: &str = "a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3";
+
+const BO: &str = "b8e4b8e4b8e4b8e4b8e4b8e4b8e4b8e4";
+
+const NOBODY: &str = "00000000000000000000000000000000";
+
 #[tokio::test]
-async fn when_an_account_was_made_is_read_from_what_the_server_recorded() {
-    let recorded = r#"{"Items":[
-        {"Type":"UserCreated","Date":"2026-08-29T09:00:00Z","UserId":"1"},
-        {"Type":"UserPasswordChanged","Date":"2026-08-30T09:00:00Z","UserId":"1"},
-        {"Type":"AuthenticationSucceeded","Date":"2026-08-29T10:00:00Z","UserId":"2"},
-        {"Type":"SessionStarted","Date":"2026-08-29T10:00:01Z","UserId":"2"},
-        {"Type":"UserCreated","Date":"2026-08-29T11:00:00Z","UserId":""}
-    ]}"#;
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(200, recorded),
-    ]);
+async fn when_an_account_was_made_or_given_a_password_is_read_from_what_the_server_recorded() {
+    let pages = || {
+        vec![log_page(&[
+            (6, "UserCreated", "2026-08-31T11:00:00Z", NOBODY),
+            (5, "UserPasswordChanged", "2026-08-30T09:00:00Z", ANA),
+            (4, "SessionStarted", "2026-08-29T10:00:01Z", BO),
+            (3, "UserCreated", "2026-08-29T09:00:00Z", ANA),
+            (2, "UserPasswordChanged", "2026-08-26T09:00:00Z", BO),
+        ])]
+    };
+    let at = lemonfiber_ports::Instant::from_service_text;
 
-    let made = reader(&fake)
-        .when_invited(lemonfiber_ports::Instant::from_seconds(1_787_821_200))
-        .await
-        .unwrap_or_default();
-
+    let invited = reader(&logging(pages())).when_invited(since()).await;
     assert_eq!(
-        made.iter()
-            .map(|entry| (entry.member.as_str(), entry.at))
-            .collect::<Vec<_>>(),
-        [
-            (
-                "1",
-                lemonfiber_ports::Instant::from_service_text("2026-08-29T09:00:00Z")
-            ),
-            (
-                "1",
-                lemonfiber_ports::Instant::from_service_text("2026-08-30T09:00:00Z")
-            ),
-        ],
-        "either an account being offered was dropped, or something that is not an \
-         offering was carried through"
+        invited.ok().map(|invited| invited
+            .into_iter()
+            .map(|entry| (entry.member, entry.at))
+            .collect::<Vec<_>>()),
+        Some(vec![
+            (ANA.to_owned(), at("2026-08-30T09:00:00Z")),
+            (ANA.to_owned(), at("2026-08-29T09:00:00Z")),
+        ])
     );
-    assert!(
-        fake.requests().iter().any(
-            |asked| asked.url.contains("minDate=2026-08-27T09%3A00%3A00Z")
-                || asked.url.contains("minDate=2026-08-27T09:00:00Z")
-        ),
-        "the read was not bounded by the date asked for: {:?}",
-        fake.requests()
+
+    let changed = reader(&logging(pages())).passwords_changed(since()).await;
+    assert_eq!(
+        changed.ok(),
+        Some(PasswordsChanged {
+            reaches_back: true,
+            changed: vec![PasswordChanged {
+                member: ANA.to_owned(),
+                at: at("2026-08-30T09:00:00Z"),
+            }],
+        })
     );
+}
+
+#[tokio::test]
+async fn a_change_behind_two_hundred_newer_entries_is_read_all_the_same() {
+    let newer: Vec<(u64, &str, &str, &str)> = (0..200)
+        .map(|nth| (1_000 - nth, "SessionStarted", "2026-08-30T10:00:00Z", BO))
+        .collect();
+    let pages = || {
+        let mut pages: Vec<Answer> = newer.chunks(100).map(log_page).collect();
+        pages.push(log_page(&[(
+            7,
+            "UserPasswordChanged",
+            "2026-08-28T09:00:00Z",
+            ANA,
+        )]));
+        pages
+    };
+
+    let invited = reader(&logging(pages())).when_invited(since()).await;
+    assert!(invited.is_ok_and(|invited| invited.iter().any(|entry| entry.member == ANA)));
+
+    let changed = reader(&logging(pages())).passwords_changed(since()).await;
+    assert!(changed.is_ok_and(|read| {
+        !read.reaches_back && read.changed.iter().any(|one| one.member == ANA)
+    }));
+}
+
+#[tokio::test]
+async fn a_log_that_cannot_be_read_whole_is_a_failure() {
+    let pages = || {
+        vec![
+            log_page(&[(9, "UserCreated", "2026-08-30T10:00:00Z", ANA)]),
+            Answer::reply(500, ""),
+        ]
+    };
+    assert!(reader(&logging(pages()))
+        .when_invited(since())
+        .await
+        .is_err());
+    assert!(reader(&logging(pages()))
+        .passwords_changed(since())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn when_somebody_was_last_there_is_the_later_of_their_last_sign_in_and_their_last_use() {
+    let at = lemonfiber_ports::Instant::from_service_text;
+    let (early, late) = ("2026-08-01T00:00:00Z", "2026-08-02T00:00:00Z");
+    for (used, signed_in) in [(early, late), (late, early)] {
+        let held = serde_json::json!([{
+            "Id": ANA, "Name": "ana", "LastActivityDate": used, "LastLoginDate": signed_in,
+        }]);
+        let fake = Fake::in_turn(vec![
+            Answer::reply(200, SIGNED_IN),
+            Answer::reply(200, held.to_string()),
+        ]);
+        let held = reader(&fake).household().await.unwrap_or_default();
+        assert_eq!(
+            held.iter()
+                .map(|member| (member.last_seen, member.last_signed_in))
+                .collect::<Vec<_>>(),
+            [(at(late), at(signed_in))]
+        );
+    }
 }
 
 #[tokio::test]
@@ -446,6 +534,10 @@ async fn an_account_another_provider_signs_in_counts_as_having_a_password() {
         (provided(""), false),
         (provided(own), false),
         (provided(&own.to_uppercase()), false),
+        (
+            provided("Jellyfin.Server.Implementations.Users.InvalidAuthProvider"),
+            false,
+        ),
         (provided("A.Plugin.Of.Its.Own.AuthenticationProvider"), true),
     ] {
         let account = without_a_password(&policy);
