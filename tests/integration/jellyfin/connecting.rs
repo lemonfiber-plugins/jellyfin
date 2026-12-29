@@ -409,7 +409,7 @@ async fn a_folder_is_seen_by_the_mark_in_it_and_by_the_libraries_it_is_within() 
     for (found, seen) in [(204, true), (404, false)] {
         let fake = looked(found);
         assert_eq!(
-            reader(&fake).sees("/media/films", ".lemonfiber").await.ok(),
+            reader(&fake).sees("/media/films", "Sintel.mkv").await.ok(),
             Some(FolderSeen {
                 seen,
                 read_by: vec!["Films".to_owned(), "Everything".to_owned()],
@@ -417,24 +417,21 @@ async fn a_folder_is_seen_by_the_mark_in_it_and_by_the_libraries_it_is_within() 
         );
         assert!(last_to(&fake, "/Environment/ValidatePath")
             .and_then(|one| one.body)
-            .is_some_and(|body| body.contains(r#""Path":"/media/films/.lemonfiber""#)
+            .is_some_and(|body| body.contains(r#""Path":"/media/films/Sintel.mkv""#)
                 && body.contains(r#""IsFile":true"#)));
     }
 
     let windows = looked(204);
     assert!(reader(&windows)
-        .sees(r"D:\Films", ".lemonfiber")
+        .sees(r"D:\Films", "Sintel.mkv")
         .await
         .is_ok());
     assert!(last_to(&windows, "/Environment/ValidatePath")
         .and_then(|one| one.body)
-        .is_some_and(|body| body.contains(r"D:\\Films\\.lemonfiber")));
+        .is_some_and(|body| body.contains(r"D:\\Films\\Sintel.mkv")));
 
     let refused = Fake::in_turn(vec![session(OWNER), Answer::reply(500, "")]);
-    assert!(reader(&refused)
-        .sees("/media", ".lemonfiber")
-        .await
-        .is_err());
+    assert!(reader(&refused).sees("/media", "Sintel.mkv").await.is_err());
 }
 
 #[tokio::test]

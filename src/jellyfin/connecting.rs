@@ -203,9 +203,9 @@ impl Connecting for Jellyfin {
         Ok(made)
     }
 
-    async fn sees(&self, folder: &str, mark: &str) -> Result<FolderSeen, Failure> {
+    async fn sees(&self, folder: &str, entry: &str) -> Result<FolderSeen, Failure> {
         let body = serde_json::json!({
-            "Path": beneath(folder, mark), "ValidateWritable": false, "IsFile": true,
+            "Path": beneath(folder, entry), "ValidateWritable": false, "IsFile": true,
         });
         let response = self
             .as_admin(Method::Post, VALIDATE_PATH, Some(body.to_string()))
@@ -246,14 +246,14 @@ impl Connecting for Jellyfin {
     }
 }
 
-/// `mark` in `folder`, written as the machine that names `folder` so writes a path.
-fn beneath(folder: &str, mark: &str) -> String {
+/// `entry` in `folder`, written as the machine that names `folder` so writes a path.
+fn beneath(folder: &str, entry: &str) -> String {
     let separator = if folder.contains('\\') && !folder.contains('/') {
         '\\'
     } else {
         '/'
     };
-    format!("{}{separator}{mark}", folder.trim_end_matches(separator))
+    format!("{}{separator}{entry}", folder.trim_end_matches(separator))
 }
 
 /// Whether `library` reads `folder`, or a folder it is in.
