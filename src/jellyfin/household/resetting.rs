@@ -35,8 +35,8 @@ const STILL_ON: &str = "Jellyfin refused the new password at a sign-in, and the 
 
 const NO_NUMBER: &str = "an account is locked after one wrong password at the least";
 
-const KEEPS_NO_LOCK: &str = "this Jellyfin does not say that it is of a release that keeps an \
-     account locked after wrong passwords, which is 12 or newer";
+const KEEPS_NO_LOCK: &str = "this release of Jellyfin is not one that locks an account after \
+     wrong passwords, as 12 does";
 
 const HELD_CLOSED: &str = "the account is held closed for the moment, and nothing was changed";
 
@@ -141,10 +141,8 @@ pub(super) async fn lock_after(jellyfin: &Jellyfin, id: &str, wrong: u32) -> Res
     if wrong == 0 {
         return Err(jellyfin.endpoint().refused(NO_NUMBER));
     }
-    if !super::major(jellyfin)
-        .await
-        .is_some_and(|major| major >= super::LOCKS_FROM)
-    {
+    let release = super::release(jellyfin).await;
+    if release.map(super::Release::locking) != Some(super::Locking::Keeps) {
         return Err(Family::unsupported(KEEPS_NO_LOCK));
     }
     let account = held(jellyfin, id).await?;

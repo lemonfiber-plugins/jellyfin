@@ -211,16 +211,19 @@ impl Household for Jellyfin {
         let held: Vec<UserResource> = self
             .endpoint()
             .decode(&response, "the household's accounts could not be read")?;
-        let major = major(self).await;
+        let release = release(self).await;
+        let locking = release.map_or(Locking::Unknown, Release::locking);
         Ok(held
             .into_iter()
             .map(|user| {
                 let policy = user.policy.as_ref();
-                let locks = policy
-                    .filter(|_| major.is_some_and(|major| major >= LOCKS_FROM))
-                    .and_then(PolicyResource::locks);
+                let locks = match locking {
+                    Locking::Keeps => policy.and_then(PolicyResource::locks),
+                    Locking::Unable => Some(Locks::Unable),
+                    Locking::Unknown => None,
+                };
                 Member {
-                    tells_password: major.is_some_and(|major| major < LOCKS_FROM),
+                    tells_password: release.is_some_and(Release::tells_password),
                     locks,
                     ..user.member()
                 }
@@ -469,9 +472,8 @@ impl Making for Jellyfin {
     }
 }
 
-/// The first major release of Jellyfin that answers for every account that it has a password,
-/// and the first that keeps an account locked after wrong passwords.
-const LOCKS_FROM: u64 = 12;
+/// The first major release of Jellyfin that answers for every account that it has a password.
+const TELLS_NO_PASSWORD_FROM: u64 = 12;
 
 #[derive(serde::Deserialize)]
 struct ReleaseResource {
@@ -479,15 +481,60 @@ struct ReleaseResource {
     version: String,
 }
 
-/// The major release this Jellyfin is, where it names one.
-async fn major(jellyfin: &Jellyfin) -> Option<u64> {
+/// The release a Jellyfin names itself, as its numbers: `12.4.0`.
+#[derive(Debug, Clone, Copy)]
+struct Release {
+    major: u64,
+    minor: u64,
+    patch: u64,
+}
+
+/// What a release of Jellyfin does with an account after as many wrong passwords as its
+/// policy allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Locking {
+    /// It switches the account off.
+    Keeps,
+    /// It counts them and lets the account in all the same.
+    Unable,
+    /// It is not known to do either.
+    Unknown,
+}
+
+impl Release {
+    /// The release `version` names, or nothing where it is not three numbers.
+    fn read(version: &str) -> Option<Self> {
+        let mut parts = version.split('.').map(str::parse::<u64>);
+        let mut next = || parts.next()?.ok();
+        Some(Self {
+            major: next()?,
+            minor: next()?,
+            patch: next()?,
+        })
+    }
+
+    const fn locking(self) -> Locking {
+        match (self.major, self.minor, self.patch) {
+            (12.., _, _) | (10, 11, 0..=8) => Locking::Keeps,
+            (10, 11, 9..=11) => Locking::Unable,
+            _ => Locking::Unknown,
+        }
+    }
+
+    const fn tells_password(self) -> bool {
+        self.major < TELLS_NO_PASSWORD_FROM
+    }
+}
+
+/// The release this Jellyfin is, where it names one.
+async fn release(jellyfin: &Jellyfin) -> Option<Release> {
     let request = jellyfin.request(Method::Get, "/System/Info/Public", None);
     let response = jellyfin.endpoint().send(&request).await.ok()?;
-    let release: ReleaseResource = jellyfin
+    let named: ReleaseResource = jellyfin
         .endpoint()
         .decode(&response, "the release could not be read")
         .ok()?;
-    release.version.split('.').next()?.parse().ok()
+    Release::read(&named.version)
 }
 
 /// The account Jellyfin makes where it is asked for `asked`.

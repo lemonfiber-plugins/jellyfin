@@ -619,7 +619,27 @@ async fn what_locks_an_account_is_said_where_the_release_keeps_the_lock_and_the_
             None,
         ),
         (
+            "10.11.8",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            after(5),
+        ),
+        (
+            "10.11.9",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            Some(Locks::Unable),
+        ),
+        (
             "10.11.11",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": -1 }),
+            Some(Locks::Unable),
+        ),
+        (
+            "10.10.7",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            None,
+        ),
+        (
+            "12.4",
             serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
             None,
         ),
