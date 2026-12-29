@@ -72,14 +72,19 @@ pub(super) async fn reset(
     if administers {
         demoted(jellyfin, id).await?;
     }
-    policy::rewritten(jellyfin, id, &Edit::Shut).await?;
-    worded(jellyfin, id, password).await?;
-    policy::rewritten(jellyfin, id, &Edit::Open).await?;
+    given(jellyfin, id, password).await?;
     proved(jellyfin, &account, password).await?;
     if owed {
         policy::rewritten(jellyfin, id, &Edit::Promote).await?;
     }
     Ok(())
+}
+
+/// Have the account `id` open with `password` alone, switched off until it does.
+pub(super) async fn given(jellyfin: &Jellyfin, id: &str, password: &str) -> Result<(), Failure> {
+    policy::rewritten(jellyfin, id, &Edit::Shut).await?;
+    worded(jellyfin, id, password).await?;
+    policy::rewritten(jellyfin, id, &Edit::Open).await
 }
 
 /// Take the administrator's right from the account `id`.

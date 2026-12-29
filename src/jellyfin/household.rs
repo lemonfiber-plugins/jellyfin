@@ -8,9 +8,11 @@ use async_trait::async_trait;
 use super::{item_type, Family, Jellyfin, Speaking};
 use crate::shape::{a_device, a_key, an_id};
 use adapter_kit_jellyfin::client::{Dialect, SIGN_IN};
+use adapter_kit_jellyfin::clock;
 use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
+use adapter_kit_jellyfin::recounting::Activity;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{
@@ -388,6 +390,23 @@ impl Making for Jellyfin {
 
     async fn accounts(&self) -> Result<Vec<Member>, Failure> {
         self.household().await
+    }
+
+    async fn clock(&self) -> Result<Option<Instant>, Failure> {
+        clock::now(&self.server).await
+    }
+
+    async fn made_at(&self, id: &str, since: Instant) -> Result<Option<Instant>, Failure> {
+        let recorded = log::since(&self.server, since).await?;
+        Ok(recorded
+            .entries
+            .iter()
+            .find(|entry| entry.kind == ACCOUNT_MADE && entry.user.as_deref() == Some(id))
+            .and_then(Activity::at))
+    }
+
+    async fn taken_up(&self, id: &str, password: &str) -> Result<(), Failure> {
+        resetting::given(self, id, password).await
     }
 
     async fn made(&self, name: &str, password: &str) -> Result<Member, Failure> {

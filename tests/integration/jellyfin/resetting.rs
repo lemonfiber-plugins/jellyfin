@@ -81,6 +81,7 @@ struct House {
     changes: usize,
     cut_after: Option<usize>,
     opened: usize,
+    loses_the_making: bool,
     keeps_the_right: bool,
 }
 
@@ -94,6 +95,7 @@ fn house(ana: Account) -> Shared {
         changes: 0,
         cut_after: None,
         opened: 0,
+        loses_the_making: false,
         keeps_the_right: false,
     }))
 }
@@ -146,6 +148,13 @@ impl House {
                 }
                 reply(204, "")
             }
+            (Method::Get, "/System/Info/Public") => Response {
+                headers: vec![(
+                    "Date".to_owned(),
+                    "Tue, 29 Dec 2026 00:48:15 GMT".to_owned(),
+                )],
+                ..reply(200, "{}")
+            },
             (Method::Get, "/Auth/Providers") => {
                 reply(200, format!(r#"[{{"Name":"Default","Id":"{OWN}"}}]"#))
             }
@@ -159,7 +168,21 @@ impl House {
                 let id = "c1d2".repeat(8);
                 self.accounts
                     .push(Account::named(&id, &said("Name"), &said("Password")));
+                if self.loses_the_making {
+                    return reply(503, "");
+                }
                 self.read(&id)
+            }
+            (Method::Get, "/System/ActivityLog/Entries?StartIndex=0&Limit=100") => reply(
+                200,
+                serde_json::json!({ "Items": [{
+                    "Id": 1, "Type": "UserCreated", "Date": "2026-12-29T00:48:15.9Z",
+                    "UserId": "c1d2".repeat(8),
+                }] })
+                .to_string(),
+            ),
+            (Method::Get, path) if path.starts_with("/System/ActivityLog/Entries") => {
+                reply(200, r#"{"Items":[]}"#)
             }
             (Method::Get, _) => self.read(&id),
             (Method::Delete, _) => {
@@ -554,4 +577,30 @@ async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs
     nowhere
         .putting_right(Arc::new(lemonfiber_fixtures::heard::Heard::default()))
         .await;
+}
+
+#[tokio::test]
+async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_same_invitation() {
+    let dir = Scratch::new("jellyfin-unanswered");
+    let house = house(Account::named(ANA, "ana", OLD));
+    let client = asking(&house).inviting_beneath(dir.path());
+    seen(&house, |house| house.loses_the_making = true);
+
+    let told = client.invite("bea", Some(NEW)).await.err();
+
+    assert!(told.is_some_and(|why| why.to_string().contains("invited again")));
+    let left = seen(&house, |house| {
+        house.accounts.iter().find(|one| one.name == "bea").cloned()
+    });
+    assert!(left.is_some_and(|bea| bea.off));
+
+    seen(&house, |house| house.loses_the_making = false);
+    let taken = client.invite("bea", Some(NEW)).await.ok();
+
+    assert!(taken.is_some_and(|taken| taken.name == "bea" && taken.claimed));
+    let left = seen(&house, |house| {
+        house.accounts.iter().find(|one| one.name == "bea").cloned()
+    });
+    assert!(left.is_some_and(|bea| bea.opens(NEW) && !bea.opens("")));
+    assert_eq!(seen(&house, |house| house.accounts.len()), 3);
 }
