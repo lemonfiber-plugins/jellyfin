@@ -6,7 +6,7 @@ use jellyfin_adapter::jellyfin::Jellyfin;
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::{Http, Method, Request};
 use lemonfiber_ports::service::{
-    Answering, Connecting, Failure, FolderSeen, Guessing, LetIn, LetInBy, OwnAccount,
+    Answering, ApprovalCode, Connecting, Failure, FolderSeen, Guessing, LetIn, LetInBy, OwnAccount,
 };
 
 use super::{administrator, reader, BASE};
@@ -186,7 +186,10 @@ async fn an_approved_code_makes_one_administrator_and_its_session_is_ended() {
 
     assert_eq!(
         jellyfin.ask_in().await.ok(),
-        Some(Some("482913".to_owned()))
+        Some(Some(ApprovalCode {
+            code: "482913".to_owned(),
+            lasts_s: 600,
+        }))
     );
     assert_eq!(
         jellyfin.let_in(&LetInBy::Code {}, &own()).await.ok(),

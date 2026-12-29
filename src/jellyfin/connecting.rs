@@ -14,7 +14,7 @@ use adapter_kit_jellyfin::client::{Opened, PUBLIC_INFO};
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Answering, Connecting, Failure, FolderSeen, Guessing, LetIn, LetInBy, OwnAccount,
+    Answering, ApprovalCode, Connecting, Failure, FolderSeen, Guessing, LetIn, LetInBy, OwnAccount,
 };
 use serde::Deserialize;
 use tokio::time::Instant;
@@ -159,7 +159,7 @@ impl Connecting for Jellyfin {
         })
     }
 
-    async fn ask_in(&self) -> Result<Option<String>, Failure> {
+    async fn ask_in(&self) -> Result<Option<ApprovalCode>, Failure> {
         self.is_the_one_held_for().await?;
         self.codes.keep(None);
         let response = self
@@ -179,7 +179,10 @@ impl Connecting for Jellyfin {
             secret: issued.secret,
             asked: Instant::now(),
         }));
-        Ok(Some(issued.code))
+        Ok(Some(ApprovalCode {
+            code: issued.code,
+            lasts_s: u32::try_from(CODE_KEPT.as_secs()).unwrap_or(u32::MAX),
+        }))
     }
 
     async fn let_in(&self, by: &LetInBy, account: &OwnAccount) -> Result<LetIn, Failure> {
