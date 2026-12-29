@@ -12,9 +12,9 @@ use lemonfiber_adapter_kit::endpoint::form_encoded;
 
 const LIBRARIES: &str = "/Library/VirtualFolders";
 
-const VALIDATE_PATH: &str = "/Environment/ValidatePath";
+pub(super) const VALIDATE_PATH: &str = "/Environment/ValidatePath";
 
-const NOT_THERE: u16 = 404;
+pub(super) const NOT_THERE: u16 = 404;
 
 /// How Jellyfin makes a library of one media type: its name and collection type.
 struct Kind {
@@ -37,11 +37,11 @@ const TAKEN: [Kind; 2] = [
 ];
 
 #[derive(Deserialize)]
-struct Library {
+pub(super) struct Library {
     #[serde(rename = "Name", default)]
-    name: String,
+    pub(super) name: String,
     #[serde(rename = "Locations", default)]
-    locations: Vec<String>,
+    pub(super) locations: Vec<String>,
 }
 
 fn reads(libraries: &[Library], folder: &str) -> bool {
@@ -58,7 +58,7 @@ fn named(libraries: &[Library], name: &str) -> bool {
 }
 
 impl Jellyfin {
-    async fn libraries(&self) -> Result<Vec<Library>, Failure> {
+    pub(super) async fn libraries(&self) -> Result<Vec<Library>, Failure> {
         let response = self.as_admin(Method::Get, LIBRARIES, None).await?;
         self.endpoint()
             .decode(&response, "the libraries Jellyfin holds could not be read")

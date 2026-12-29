@@ -69,7 +69,8 @@ impl Recounting for Jellyfin {
 }
 
 /// Jellyfin's items and activity log as one history, and its Webhook plugin as the
-/// connection that pushes, holding Jellyfin without keeping it alive.
+/// connection that pushes, holding Jellyfin without keeping it alive. A Jellyfin somebody
+/// runs themselves is never written to: it is looked at instead.
 pub struct Happenings(pub Weak<Jellyfin>);
 
 impl Happenings {
@@ -170,6 +171,9 @@ impl History for Happenings {
 impl Connection for Happenings {
     async fn connected(&self, at: &str) -> Result<bool, Failure> {
         let jellyfin = self.jellyfin()?;
+        if jellyfin.held_for()?.is_some() {
+            return Ok(false);
+        }
         let Some(plugin) = jellyfin.webhook().await? else {
             return Ok(false);
         };
@@ -181,6 +185,9 @@ impl Connection for Happenings {
 
     async fn disconnected(&self) -> Result<(), Failure> {
         let jellyfin = self.jellyfin()?;
+        if jellyfin.held_for()?.is_some() {
+            return Ok(());
+        }
         match jellyfin.webhook().await? {
             Some(plugin) => jellyfin.destinations_kept(&plugin, None).await,
             None => Ok(()),

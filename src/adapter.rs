@@ -7,7 +7,7 @@ use lemonfiber_adapter_kit::exporting::{self, Reading};
 use lemonfiber_adapter_kit::recounting::{History, Recounter};
 use lemonfiber_adapter_kit::{Kit, Readiness};
 use lemonfiber_contract::adapter::{About, Release};
-use lemonfiber_contract::capabilities::{identity, media};
+use lemonfiber_contract::capabilities::{identity, media, server};
 use lemonfiber_ports::narration::Narrator;
 
 use crate::jellyfin::{Happenings, Jellyfin, Metering, SERVICE};
@@ -35,6 +35,7 @@ pub fn about() -> About {
                 lemonfiber_contract::spoken(media::serve::CAPABILITY, media::serve::MAJOR)
             ),
             lemonfiber_contract::spoken(identity::source::CAPABILITY, identity::source::MAJOR),
+            lemonfiber_contract::spoken(server::connect::CAPABILITY, server::connect::MAJOR),
         ],
         upstream: UPSTREAM.to_owned(),
         releases: vec![Release {
@@ -88,7 +89,8 @@ fn serving(kit: Kit, jellyfin: Arc<Jellyfin>) -> Kit {
     kit.ready_when(ready)
         .answering(exporting::page(metrics))
         .serving(media::serve::served(Arc::clone(&jellyfin)))
-        .serving(identity::source::served(jellyfin))
+        .serving(identity::source::served(Arc::clone(&jellyfin)))
+        .serving(server::connect::served(jellyfin))
 }
 
 #[cfg(test)]
