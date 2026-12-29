@@ -1,0 +1,26 @@
+name: probe-stopping
+on:
+  push:
+    branches: ['probe/libraries-stopping*']
+permissions:
+  contents: read
+jobs:
+  live:
+    name: ${{ matrix.how }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [12-stopped, 12-gave-up, 10-stopped, 10-gave-up]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -q > /dev/null && sudo apt-get install -yq ffmpeg > /dev/null
+          sudo mkdir -p /srv/here && sudo chown "$(id -u):$(id -g)" /srv/here
+      - env:
+          HOW: ${{ matrix.how }}
+        run: python3 -u probe/stopping.py "${HOW}"
