@@ -1,6 +1,9 @@
 //! A library for each media type the stack files that Jellyfin takes, added where its folder
 //! exists and no library reads it, and none Jellyfin already holds renamed, re-pointed or
 //! removed.
+//!
+//! No library is added with a look of its own. One look follows the last of them, and each
+//! time this is asked, a library no look covers is looked over.
 
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
@@ -42,13 +45,20 @@ struct Library {
     name: String,
     #[serde(rename = "Locations", default)]
     locations: Vec<String>,
+    #[serde(rename = "ItemId")]
+    id: Option<String>,
+}
+
+impl Library {
+    fn reads(&self, folder: &str) -> bool {
+        self.locations
+            .iter()
+            .any(|location| location.trim_end_matches('/') == folder.trim_end_matches('/'))
+    }
 }
 
 fn reads(libraries: &[Library], folder: &str) -> bool {
-    libraries
-        .iter()
-        .flat_map(|library| &library.locations)
-        .any(|location| location.trim_end_matches('/') == folder.trim_end_matches('/'))
+    libraries.iter().any(|library| library.reads(folder))
 }
 
 fn named(libraries: &[Library], name: &str) -> bool {
@@ -77,13 +87,43 @@ impl Jellyfin {
         self.endpoint().expect_success(&response).map(|()| true)
     }
 
+    /// Add each library in `adding`, no look running meanwhile.
+    async fn all_added(&self, adding: &[(&Kind, &FiledAt)]) -> Result<(), Failure> {
+        if adding.is_empty() {
+            return Ok(());
+        }
+        self.stand_still().await?;
+        for (kind, one) in adding {
+            self.added(kind, &one.folder).await?;
+        }
+        Ok(())
+    }
+
+    /// Have every library reading a folder in `filed` looked over that no look covers.
+    async fn all_looked_over(&self, filed: &[FiledAt]) -> Result<(), Failure> {
+        let libraries = self.libraries().await?;
+        let ids = libraries
+            .iter()
+            .filter(|library| filed.iter().any(|one| library.reads(&one.folder)))
+            .map(|library| library.id.as_deref())
+            .collect::<Option<Vec<&str>>>()
+            .ok_or_else(|| {
+                self.endpoint()
+                    .refused("Jellyfin names a library without its id")
+            })?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.looked_over_since(&ids).await
+    }
+
     /// Add a library of `kind` reading `folder`.
     async fn added(&self, kind: &Kind, folder: &str) -> Result<(), Failure> {
         let asked = form_encoded(&[
             ("name", kind.name),
             ("collectionType", kind.collection),
             ("paths", folder),
-            ("refreshLibrary", "true"),
+            ("refreshLibrary", "false"),
         ]);
         let body = serde_json::json!({ "LibraryOptions": { "EnableRealtimeMonitor": true } });
         let response = self
@@ -100,30 +140,35 @@ impl Jellyfin {
 #[async_trait]
 impl Furnishing for Jellyfin {
     async fn furnish(&self, filed: &[FiledAt]) -> Result<Vec<Furnished>, Failure> {
-        let mut libraries = self.libraries().await?;
-        let mut furnished = Vec::with_capacity(filed.len());
+        let libraries = self.libraries().await?;
+        let mut adding: Vec<(&Kind, &FiledAt)> = Vec::new();
+        let mut held = Vec::with_capacity(filed.len());
         for one in filed {
-            let held = match TAKEN.iter().find(|kind| kind.media_type == one.media_type) {
+            let kind = TAKEN.iter().find(|kind| kind.media_type == one.media_type);
+            held.push(match kind {
                 None => false,
                 Some(_) if reads(&libraries, &one.folder) => true,
                 Some(kind) if named(&libraries, kind.name) => false,
                 Some(kind) => {
                     let there = self.exists(&one.folder).await?;
                     if there {
-                        self.added(kind, &one.folder).await?;
-                        libraries.push(Library {
-                            name: kind.name.to_owned(),
-                            locations: vec![one.folder.clone()],
-                        });
+                        adding.push((kind, one));
                     }
                     there
                 }
-            };
-            furnished.push(Furnished {
-                media_type: one.media_type.clone(),
-                held,
             });
         }
-        Ok(furnished)
+        let added = self.all_added(&adding).await;
+        let looked = self.all_looked_over(filed).await;
+        added?;
+        looked?;
+        Ok(filed
+            .iter()
+            .zip(held)
+            .map(|(one, held)| Furnished {
+                media_type: one.media_type.clone(),
+                held,
+            })
+            .collect())
     }
 }
