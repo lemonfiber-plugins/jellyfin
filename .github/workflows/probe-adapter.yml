@@ -1,0 +1,46 @@
+name: probe-adapter
+on:
+  push:
+    branches: ['probe/adapter-looks*']
+permissions:
+  contents: read
+jobs:
+  built:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [checked]
+    env:
+      WHAT: ${{ matrix.what }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: taiki-e/install-action@75a348306ce8f67c0b06fc62c32a8546140ba955 # cargo-llvm-cov
+        with:
+          tool: cargo-llvm-cov
+      - if: matrix.what == 'checked'
+        run: |
+          mv tests/live.rs /tmp/live.rs
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - if: ${{ !cancelled() && matrix.what == 'checked' }}
+        run: |
+          cargo llvm-cov --no-fail-fast --ignore-filename-regex 'main\.rs' > /tmp/said 2>&1 || true
+          grep -vE "^(test .* ok$|\s+Compiling|\s+Downloaded)" /tmp/said | tail -200
+          cargo llvm-cov report --ignore-filename-regex 'main\.rs' --show-missing-lines | tail -40
+          ! grep -qE "test result: FAILED|error(\[|:)" /tmp/said
+      - if: matrix.what != 'checked'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q > /dev/null && sudo apt-get install -yq ffmpeg > /dev/null
+          sudo mkdir -p /srv/here && sudo chown "$(id -u):$(id -g)" /srv/here
+          cargo test --test live --no-run
+          python3 -u probe/adapted.py "${WHAT}"
