@@ -128,8 +128,8 @@ async fn the_server_that_answers_is_told_with_no_credential() {
             r#","StartupWizardCompleted":false"#,
         )]);
         assert_eq!(
-            unlet(&fake).who().await,
-            Ok(Answering {
+            unlet(&fake).who().await.ok(),
+            Some(Answering {
                 id: SERVER.to_owned(),
                 name: "Living room".to_owned(),
                 version: version.to_owned(),
@@ -163,7 +163,11 @@ async fn what_a_release_does_with_wrong_passwords_is_known_by_its_number_alone()
         ("13.0.0", Guessing::NotKnown),
         ("", Guessing::NotKnown),
     ] {
-        assert_eq!(jellyfin.guessing(version).await, Ok(guessing), "{version}");
+        assert_eq!(
+            jellyfin.guessing(version).await.ok(),
+            Some(guessing),
+            "{version}"
+        );
     }
     assert!(fake.requests().is_empty());
 }
@@ -180,10 +184,13 @@ async fn an_approved_code_makes_one_administrator_and_its_session_is_ended() {
     ]);
     let jellyfin = unlet(&fake);
 
-    assert_eq!(jellyfin.ask_in().await, Ok(Some("482913".to_owned())));
     assert_eq!(
-        jellyfin.let_in(&LetInBy::Code {}, &own()).await,
-        Ok(LetIn::Made {
+        jellyfin.ask_in().await.ok(),
+        Some(Some("482913".to_owned()))
+    );
+    assert_eq!(
+        jellyfin.let_in(&LetInBy::Code {}, &own()).await.ok(),
+        Some(LetIn::Made {
             id: OURS.to_owned()
         })
     );
@@ -214,8 +221,8 @@ async fn an_approved_code_makes_one_administrator_and_its_session_is_ended() {
         })
     );
     assert_eq!(
-        jellyfin.let_in(&LetInBy::Code {}, &own()).await,
-        Ok(LetIn::Lapsed {}),
+        jellyfin.let_in(&LetInBy::Code {}, &own()).await.ok(),
+        Some(LetIn::Lapsed {}),
         "the secret is gone once the account is made"
     );
 }
@@ -232,14 +239,14 @@ async fn a_code_nobody_approved_waits_until_jellyfin_has_forgotten_it() {
     assert!(jellyfin.ask_in().await.is_ok());
 
     assert_eq!(
-        jellyfin.let_in(&LetInBy::Code {}, &own()).await,
-        Ok(LetIn::Waiting {})
+        jellyfin.let_in(&LetInBy::Code {}, &own()).await.ok(),
+        Some(LetIn::Waiting {})
     );
     let sent = fake.requests().len();
     tokio::time::advance(Duration::from_secs(600)).await;
     assert_eq!(
-        jellyfin.let_in(&LetInBy::Code {}, &own()).await,
-        Ok(LetIn::Lapsed {})
+        jellyfin.let_in(&LetInBy::Code {}, &own()).await.ok(),
+        Some(LetIn::Lapsed {})
     );
     assert_eq!(fake.requests().len(), sent, "a lapsed code is not sent");
 }
@@ -247,7 +254,7 @@ async fn a_code_nobody_approved_waits_until_jellyfin_has_forgotten_it() {
 #[tokio::test]
 async fn a_server_with_quick_connect_off_offers_no_code_and_an_empty_one_is_refused() {
     let off = Fake::in_turn(vec![there(), Answer::reply(401, "")]);
-    assert_eq!(unlet(&off).ask_in().await, Ok(None));
+    assert_eq!(unlet(&off).ask_in().await.ok(), Some(None));
 
     let empty = Fake::in_turn(vec![there(), Answer::reply(200, "{}")]);
     assert!(unlet(&empty).ask_in().await.is_err());
@@ -287,8 +294,8 @@ async fn a_sign_in_that_is_refused_or_no_administrator_s_makes_nothing() {
     };
     let refused = Fake::in_turn(vec![there(), Answer::reply(401, "")]);
     assert_eq!(
-        unlet(&refused).let_in(&signing_in, &own()).await,
-        Ok(LetIn::NotTheirs {})
+        unlet(&refused).let_in(&signing_in, &own()).await.ok(),
+        Some(LetIn::NotTheirs {})
     );
 
     let member = Fake::in_turn(vec![
@@ -298,8 +305,8 @@ async fn a_sign_in_that_is_refused_or_no_administrator_s_makes_nothing() {
         Answer::reply(204, ""),
     ]);
     assert_eq!(
-        unlet(&member).let_in(&signing_in, &own()).await,
-        Ok(LetIn::NoAdministrator {})
+        unlet(&member).let_in(&signing_in, &own()).await.ok(),
+        Some(LetIn::NoAdministrator {})
     );
     assert_eq!(
         asked(&member).last().map(|(_, path)| path.as_str()),
@@ -331,13 +338,13 @@ async fn a_name_somebody_else_has_is_left_and_the_code_stands_for_another_name()
     assert!(jellyfin.ask_in().await.is_ok());
 
     assert_eq!(
-        jellyfin.let_in(&LetInBy::Code {}, &own()).await,
-        Ok(LetIn::NameTaken {})
+        jellyfin.let_in(&LetInBy::Code {}, &own()).await.ok(),
+        Some(LetIn::NameTaken {})
     );
     assert!(last_to(&fake, "/Policy").is_none());
     assert_eq!(
-        jellyfin.let_in(&LetInBy::Code {}, &own()).await,
-        Ok(LetIn::NoAdministrator {})
+        jellyfin.let_in(&LetInBy::Code {}, &own()).await.ok(),
+        Some(LetIn::NoAdministrator {})
     );
 }
 
@@ -360,8 +367,8 @@ async fn an_account_of_ours_a_run_cut_off_left_there_is_taken_up_again() {
     assert!(jellyfin.ask_in().await.is_ok());
 
     assert_eq!(
-        jellyfin.let_in(&LetInBy::Code {}, &own()).await,
-        Ok(LetIn::Made {
+        jellyfin.let_in(&LetInBy::Code {}, &own()).await.ok(),
+        Some(LetIn::Made {
             id: OURS.to_owned()
         })
     );
@@ -399,8 +406,8 @@ async fn a_folder_is_seen_by_the_mark_in_it_and_by_the_libraries_it_is_within() 
     for (found, seen) in [(204, true), (404, false)] {
         let fake = looked(found);
         assert_eq!(
-            reader(&fake).sees("/media/films", ".lemonfiber").await,
-            Ok(FolderSeen {
+            reader(&fake).sees("/media/films", ".lemonfiber").await.ok(),
+            Some(FolderSeen {
                 seen,
                 read_by: vec!["Films".to_owned(), "Everything".to_owned()],
             })
@@ -431,7 +438,7 @@ async fn a_folder_is_seen_by_the_mark_in_it_and_by_the_libraries_it_is_within() 
 async fn it_leaves_by_removing_the_account_it_signs_in_as_and_no_other() {
     let ours = Answer::reply(200, format!(r#"{{"Id":"{OURS}"}}"#));
     let fake = Fake::in_turn(vec![session(OURS), ours.clone(), Answer::reply(204, "")]);
-    assert_eq!(reader(&fake).leave(OURS).await, Ok(()));
+    assert_eq!(reader(&fake).leave(OURS).await.ok(), Some(()));
     assert_eq!(
         asked(&fake).last(),
         Some(&(Method::Delete, format!("/Users/{OURS}")))
