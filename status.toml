@@ -28,4 +28,5 @@ requirement = [
   { id = "F14-R28", state = "partial", evidence = ["src/main.rs"] },
   { id = "ARCH-R30", state = "done", evidence = ["plugin.toml::shape       = \"render\""] },
   { id = "ARCH-R988", state = "done", evidence = ["tests/conformance.rs::every_case_the_manifest_declares_passes_the_judge_the_core_reads_recordings_with", "tests/conformance.rs::the_adapter_says_it_speaks_each_contract_exactly_as_the_manifest_names_it"] },
+  { id = "ARCH-R1052", state = "done", evidence = ["src/jellyfin/furnishing.rs", "tests/integration/jellyfin/furnishing.rs::a_library_is_added_for_a_folder_no_library_reads_and_one_that_does_is_left_alone"] },
 ]
