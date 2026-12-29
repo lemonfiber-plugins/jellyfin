@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jellyfin_adapter::jellyfin::Jellyfin;
-use lemonfiber_fixtures::http::Fake;
+use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_fixtures::scratch::Scratch;
 use lemonfiber_ports::http::{Method, Request, Response};
 use lemonfiber_ports::service::{Failure, HoldAside, Household as _};
@@ -569,15 +569,32 @@ async fn a_number_set_between_the_reading_and_the_write_stays() {
 
 #[tokio::test]
 async fn a_release_that_keeps_no_lock_is_not_given_a_number() {
-    for release in [r#"{"Version":"10.11.11"}"#, "{}"] {
-        let fake = Fake::by_path(vec![(
-            "/System/Info/Public",
-            lemonfiber_fixtures::http::Answer::reply(200, release),
-        )]);
+    for release in ["10.11.11", "10.10.7"] {
+        let named = format!(r#"{{"Version":"{release}"}}"#);
+        let fake = naming(Answer::reply(200, named));
         assert!(matches!(
             reader(&fake).lock_after(ANA, 5).await,
             Err(Failure::Unsupported { .. })
         ));
+        assert_eq!(fake.requests().len(), 1);
+    }
+}
+
+/// A Jellyfin answering what it is with `answer`.
+fn naming(answer: Answer) -> Arc<Fake> {
+    Fake::by_path(vec![("/System/Info/Public", answer)])
+}
+
+#[tokio::test]
+async fn a_jellyfin_that_does_not_say_its_release_is_not_said_to_keep_no_lock() {
+    let silent = naming(Answer::Silent);
+    assert!(matches!(
+        reader(&silent).lock_after(ANA, 5).await,
+        Err(Failure::Unavailable { .. })
+    ));
+    for unread in ["{}", r#"{"Version":"twelve"}"#] {
+        let fake = naming(Answer::reply(200, unread));
+        assert!(detail(reader(&fake).lock_after(ANA, 5).await).contains("release"));
         assert_eq!(fake.requests().len(), 1);
     }
 }

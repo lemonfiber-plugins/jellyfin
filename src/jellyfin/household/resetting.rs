@@ -141,8 +141,8 @@ pub(super) async fn lock_after(jellyfin: &Jellyfin, id: &str, wrong: u32) -> Res
     if wrong == 0 {
         return Err(jellyfin.endpoint().refused(NO_NUMBER));
     }
-    let release = super::release(jellyfin).await;
-    if release.map(super::Release::locking) != Some(super::Locking::Keeps) {
+    let release = super::release(jellyfin).await?;
+    if release.locking() != super::Locking::Keeps {
         return Err(Family::unsupported(KEEPS_NO_LOCK));
     }
     let account = held(jellyfin, id).await?;

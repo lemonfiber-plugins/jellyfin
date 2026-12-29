@@ -211,7 +211,7 @@ impl Household for Jellyfin {
         let held: Vec<UserResource> = self
             .endpoint()
             .decode(&response, "the household's accounts could not be read")?;
-        let release = release(self).await;
+        let release = release(self).await.ok();
         let locking = release.map_or(Locking::Unknown, Release::locking);
         Ok(held
             .into_iter()
@@ -511,15 +511,15 @@ impl Release {
     }
 }
 
-/// The release this Jellyfin is, where it names one.
-async fn release(jellyfin: &Jellyfin) -> Option<Release> {
+/// Said where Jellyfin named no release that can be read.
+const NO_RELEASE: &str = "the release could not be read";
+
+/// The release this Jellyfin is, or why it could not be read.
+async fn release(jellyfin: &Jellyfin) -> Result<Release, Failure> {
     let request = jellyfin.request(Method::Get, "/System/Info/Public", None);
-    let response = jellyfin.endpoint().send(&request).await.ok()?;
-    let named: ReleaseResource = jellyfin
-        .endpoint()
-        .decode(&response, "the release could not be read")
-        .ok()?;
-    Release::read(&named.version)
+    let response = jellyfin.endpoint().send(&request).await?;
+    let named: ReleaseResource = jellyfin.endpoint().decode(&response, NO_RELEASE)?;
+    Release::read(&named.version).ok_or_else(|| jellyfin.endpoint().refused(NO_RELEASE))
 }
 
 /// The account Jellyfin makes where it is asked for `asked`.
