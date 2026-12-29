@@ -279,21 +279,6 @@ impl Household for Jellyfin {
         resetting::unhold(self, id, aside).await
     }
 
-    async fn claim(&self, name: &str, password: &str, device: &str) -> Result<bool, Failure> {
-        claim(self, name, password, device).await
-    }
-
-    async fn unclaim(&self, id: &str) -> Result<(), Failure> {
-        if !an_id(id) {
-            return Err(self.misshapen("an account"));
-        }
-        let body = serde_json::json!({ "ResetPassword": true }).to_string();
-        let response = self
-            .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))
-            .await?;
-        self.endpoint().expect_success(&response)
-    }
-
     async fn withdraw(&self, id: &str) -> Result<(), Failure> {
         if !an_id(id) {
             return Err(self.misshapen("an account"));
@@ -608,38 +593,6 @@ async fn whoever(
         token: signed.token,
     })
     .filter(|signed| !signed.id.is_empty() && a_key(&signed.token)))
-}
-
-async fn claim(
-    jellyfin: &Jellyfin,
-    name: &str,
-    password: &str,
-    device: &str,
-) -> Result<bool, Failure> {
-    let unclaimed = String::new();
-    let Some(signed) = whoever(jellyfin, name, &unclaimed, device)
-        .await?
-        .filter(|signed| an_id(&signed.id))
-    else {
-        return Ok(false);
-    };
-    let body = serde_json::json!({ "CurrentPw": unclaimed, "NewPw": password }).to_string();
-    let changing = Family::carried(
-        &jellyfin.request(
-            Method::Post,
-            &format!("/Users/{}/Password", signed.id),
-            Some(body),
-        ),
-        &signed.token,
-    );
-    let response = jellyfin.endpoint().send(&changing).await?;
-    jellyfin.endpoint().expect_success(&response)?;
-    let leaving = Family::carried(
-        &jellyfin.request(Method::Post, "/Sessions/Logout", None),
-        &signed.token,
-    );
-    let _ = jellyfin.endpoint().send(&leaving).await;
-    Ok(true)
 }
 
 const REFUSED: [u16; 2] = [401, 403];

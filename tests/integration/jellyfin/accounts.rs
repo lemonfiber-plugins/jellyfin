@@ -65,49 +65,6 @@ async fn withdrawing_an_invitation_removes_the_account() {
     );
 }
 
-#[tokio::test]
-async fn resetting_a_password_sends_a_flag_and_never_a_password() {
-    let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(204, "")]);
-
-    assert!(reader(&fake)
-        .unclaim("00000000000000000000000000000001")
-        .await
-        .is_ok());
-
-    let body = fake
-        .requests()
-        .into_iter()
-        .find(|asked| {
-            asked.method == Method::Post
-                && asked
-                    .url
-                    .ends_with("/Users/00000000000000000000000000000001/Password")
-        })
-        .and_then(|asked| asked.body)
-        .unwrap_or_default();
-    assert!(
-        body.contains(r#""ResetPassword":true"#),
-        "no reset was asked for at the account's own password: {body:?}"
-    );
-    assert!(
-        !body.to_lowercase().contains("pw") && body.matches(':').count() == 1,
-        "the reset carried more than the flag, so a password could be among it: {body}"
-    );
-}
-
-#[tokio::test]
-async fn a_refused_reset_is_not_reported_as_done() {
-    let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(403, "")]);
-
-    assert!(
-        reader(&fake)
-            .unclaim("00000000000000000000000000000001")
-            .await
-            .is_err(),
-        "a refused reset was reported as having happened"
-    );
-}
-
 /// The moment the logs here are read from.
 const SINCE: &str = "2026-08-27T09:00:00Z";
 
@@ -432,66 +389,6 @@ async fn a_sign_in_granted_no_access_is_nobody() {
             .await,
         Ok(None)
     ));
-}
-
-#[tokio::test]
-async fn a_claim_sets_the_chosen_password_signed_in_as_the_account() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN_AS),
-        Answer::reply(204, ""),
-        Answer::reply(204, ""),
-    ]);
-
-    let claimed = jellyfin(&fake).claim("ana", &hers(), "a-phone-0123").await;
-
-    assert!(matches!(claimed, Ok(true)), "{claimed:?}");
-    let asked = fake.requests();
-    assert_eq!(asked.len(), 3);
-    assert!(asked
-        .first()
-        .and_then(|request| request.body.as_deref())
-        .is_some_and(|body| body.contains(r#""Pw":"""#)));
-    let changing = asked.get(1);
-    assert!(changing.is_some_and(|request| {
-        request
-            .url
-            .ends_with("/Users/a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3/Password")
-            && request
-                .body
-                .as_deref()
-                .is_some_and(|body| body == format!(r#"{{"CurrentPw":"","NewPw":"{}"}}"#, hers()))
-            && request
-                .headers
-                .iter()
-                .any(|(name, value)| name == "Authorization" && value.contains(r#"Token="token""#))
-    }));
-    assert!(asked
-        .get(2)
-        .is_some_and(|request| request.url.ends_with("/Sessions/Logout")));
-}
-
-#[tokio::test]
-async fn an_account_that_will_not_sign_in_empty_is_not_claimed() {
-    let fake = Fake::in_turn(vec![Answer::reply(401, "")]);
-
-    assert!(matches!(
-        jellyfin(&fake).claim("ana", &hers(), "a-phone-0123").await,
-        Ok(false)
-    ));
-    assert_eq!(fake.requests().len(), 1);
-}
-
-#[tokio::test]
-async fn a_password_the_server_will_not_take_is_a_failure() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN_AS),
-        Answer::reply(400, ""),
-    ]);
-
-    assert!(jellyfin(&fake)
-        .claim("ana", &hers(), "a-phone-0123")
-        .await
-        .is_err());
 }
 
 #[tokio::test]
