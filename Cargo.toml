@@ -16,10 +16,10 @@ path = "src/main.rs"
 [dependencies]
 adapter-kit-jellyfin = { git = "https://github.com/lemonfiber/adapter-kit-jellyfin", rev = "39ba0a97a4227670400730922dbf92ba1504b5eb" }
 async-trait = "0.1"
-lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748" }
-lemonfiber-contract = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748" }
-lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748" }
-lemonfiber-ports = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748" }
+lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f72605ee9635e13b9a8c7753cd4dac2e9514b293" }
+lemonfiber-contract = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f72605ee9635e13b9a8c7753cd4dac2e9514b293" }
+lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f72605ee9635e13b9a8c7753cd4dac2e9514b293" }
+lemonfiber-ports = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f72605ee9635e13b9a8c7753cd4dac2e9514b293" }
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,11 +29,11 @@ tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "
 toml = "1.1"
 
 [dev-dependencies]
-lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748", features = ["test-support"] }
+lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f72605ee9635e13b9a8c7753cd4dac2e9514b293", features = ["test-support"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
-lemonfiber-fixtures = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748" }
-lemonfiber-plugin = { git = "https://github.com/lemonfiber/lemonfiber", rev = "e0aa8f189afa2364a10b9d17ada3425b57330748" }
+lemonfiber-fixtures = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f72605ee9635e13b9a8c7753cd4dac2e9514b293" }
+lemonfiber-plugin = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f72605ee9635e13b9a8c7753cd4dac2e9514b293" }
 tokio = { version = "1", features = ["test-util"] }
 regex = "1"
 toml = "1.1"
