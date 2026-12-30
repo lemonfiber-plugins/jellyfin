@@ -218,7 +218,8 @@ impl Connecting for Jellyfin {
             seen,
             read_by: self
                 .libraries()
-                .await?
+                .await
+                .map_err(|failure| self.unquoted(failure))?
                 .into_iter()
                 .filter(|library| reads_within(library, folder))
                 .map(|library| library.name)
@@ -246,25 +247,59 @@ impl Connecting for Jellyfin {
     }
 }
 
-/// `entry` in `folder`, written as the machine that names `folder` so writes a path.
-fn beneath(folder: &str, entry: &str) -> String {
-    let separator = if folder.contains('\\') && !folder.contains('/') {
-        '\\'
-    } else {
-        '/'
-    };
-    format!("{}{separator}{entry}", folder.trim_end_matches(separator))
+/// Whether the machine that names `path` so is one that writes `\\` between the steps of a path
+/// and reads its letters without their case.
+fn on_windows(path: &str) -> bool {
+    !path.starts_with('/')
 }
 
-/// Whether `library` reads `folder`, or a folder it is in.
+/// `entry`, its steps joined with `/`, in `folder`, written as the machine that names `folder`
+/// so writes a path.
+fn beneath(folder: &str, entry: &str) -> String {
+    if on_windows(folder) && folder.contains('\\') {
+        format!("{}\\{}", folder.trim_end_matches('\\'), entry.replace('/', "\\"))
+    } else {
+        format!("{}/{entry}", folder.trim_end_matches('/'))
+    }
+}
+
+/// The steps of `path`, as the machine that names it so tells them apart.
+fn steps(path: &str) -> Vec<String> {
+    let windows = on_windows(path);
+    path.split(|letter| letter == '/' || (windows && letter == '\\'))
+        .filter(|step| !step.is_empty())
+        .map(|step| {
+            if windows {
+                step.to_lowercase()
+            } else {
+                step.to_owned()
+            }
+        })
+        .collect()
+}
+
+/// Whether `library` reads `folder`, or a folder it is in: a path is another's only where each
+/// of its steps is.
 fn reads_within(library: &Library, folder: &str) -> bool {
-    let folder = folder.trim_end_matches(['/', '\\']);
+    let asked = steps(folder);
     library.locations.iter().any(|location| {
-        let location = location.trim_end_matches(['/', '\\']);
-        folder
-            .strip_prefix(location)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '\\']))
+        !location.is_empty()
+            && on_windows(location) == on_windows(folder)
+            && asked.starts_with(&steps(location))
     })
+}
+
+impl Jellyfin {
+    /// `failure`, without the words the server refused with, which may name a library that has
+    /// nothing to do with the stack.
+    fn unquoted(&self, failure: Failure) -> Failure {
+        match failure {
+            Failure::Refused { .. } => self
+                .endpoint()
+                .refused("the libraries the server holds could not be read"),
+            other => other,
+        }
+    }
 }
 
 /// A request to `path` from [`LETTING_IN_DEVICE`].

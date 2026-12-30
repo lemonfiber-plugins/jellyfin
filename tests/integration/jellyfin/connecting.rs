@@ -393,7 +393,7 @@ async fn an_account_jellyfin_does_not_name_is_a_failure_and_the_session_is_ended
 }
 
 #[tokio::test]
-async fn a_folder_is_seen_by_the_mark_in_it_and_by_the_libraries_it_is_within() {
+async fn a_folder_is_seen_by_a_file_in_it_and_by_the_libraries_it_is_within() {
     let libraries = r#"[
         {"Name":"Films","Locations":["/media/films/"]},
         {"Name":"Everything","Locations":["/media"]},
@@ -423,15 +423,89 @@ async fn a_folder_is_seen_by_the_mark_in_it_and_by_the_libraries_it_is_within() 
 
     let windows = looked(204);
     assert!(reader(&windows)
-        .sees(r"D:\Films", "Sintel.mkv")
+        .sees(r"D:\Films", "Sintel (2010)/Sintel.mkv")
         .await
         .is_ok());
     assert!(last_to(&windows, "/Environment/ValidatePath")
         .and_then(|one| one.body)
-        .is_some_and(|body| body.contains(r"D:\\Films\\Sintel.mkv")));
+        .is_some_and(|body| body.contains(r"D:\\Films\\Sintel (2010)\\Sintel.mkv")));
 
     let refused = Fake::in_turn(vec![session(OWNER), Answer::reply(500, "")]);
     assert!(reader(&refused).sees("/media", "Sintel.mkv").await.is_err());
+}
+
+/// A library reads a folder only where every step of its own path is one of that folder's, as
+/// the machine the server runs on tells steps apart.
+#[tokio::test]
+async fn a_library_is_named_only_where_it_reads_that_very_folder_or_one_it_is_in() {
+    for (folder, location, reads) in [
+        ("/media", "/media", true),
+        ("/media", "/media/", true),
+        ("/media/films", "/media", true),
+        ("/media/films", "/", true),
+        ("/media2", "/media", false),
+        ("/media", "/media2", false),
+        ("/media", "/media/films", false),
+        ("/media", "/Media", false),
+        ("/media", "", false),
+        (r"/media\films", "/media", false),
+        (r"D:\Media\films", r"d:\media", true),
+        (r"D:\Media\films", "D:/Media/", true),
+        (r"D:\Media2", r"D:\Media", false),
+        (r"D:\media", "/media", false),
+        (r"\\nas\media\films", r"\\NAS\media", true),
+    ] {
+        let libraries = serde_json::json!([{ "Name": "One", "Locations": [location] }]);
+        let fake = Fake::in_turn(vec![
+            session(OWNER),
+            Answer::reply(204, ""),
+            Answer::reply(200, libraries.to_string()),
+        ]);
+        let read_by = reader(&fake)
+            .sees(folder, "a.mkv")
+            .await
+            .map(|seen| seen.read_by)
+            .ok();
+        let expected = if reads {
+            vec!["One".to_owned()]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(read_by, Some(expected), "{location} for {folder}");
+    }
+}
+
+/// Nothing of a library that does not read the stack's folder is handed on, whatever the
+/// server answers.
+#[tokio::test]
+async fn a_library_that_is_none_of_the_stacks_is_in_no_answer_and_no_failure() {
+    let foreign = ["Marigold cellar tapes", "/vault/marigold"];
+    let libraries = serde_json::json!([
+        { "Name": "Films", "Locations": ["/media/films"] },
+        { "Name": foreign[0], "Locations": [foreign[1]] },
+    ])
+    .to_string();
+    let broken = libraries.trim_end_matches(']').to_owned();
+    let said = serde_json::json!({ "message": libraries }).to_string();
+    for (answer, answered) in [
+        (Answer::reply(200, libraries.clone()), true),
+        (Answer::reply(200, broken), false),
+        (Answer::reply(500, libraries), false),
+        (Answer::reply(500, said), false),
+        (Answer::reply(403, foreign.join(" ")), false),
+    ] {
+        let fake = Fake::in_turn(vec![session(OWNER), Answer::reply(204, ""), answer]);
+        let outcome = reader(&fake).sees("/media/films", "a.mkv").await;
+        assert_eq!(outcome.is_ok(), answered);
+        let handed = match &outcome {
+            Ok(seen) => serde_json::to_string(seen).unwrap_or_default(),
+            Err(failure) => format!("{failure} {failure:?}"),
+        };
+        assert!(!handed.is_empty());
+        for part in foreign {
+            assert!(!handed.contains(part), "{handed}");
+        }
+    }
 }
 
 #[tokio::test]
