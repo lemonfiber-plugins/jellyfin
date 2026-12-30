@@ -396,6 +396,10 @@ impl Making for Jellyfin {
         super::SERVICE
     }
 
+    async fn server(&self) -> Result<String, Failure> {
+        Ok(self.who().await?.id)
+    }
+
     async fn accounts(&self) -> Result<Vec<Member>, Failure> {
         self.household().await
     }
