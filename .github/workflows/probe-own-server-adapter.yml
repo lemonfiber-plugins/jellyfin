@@ -23,6 +23,7 @@ jobs:
           repository: lemonfiber/lemonfiber
           ref: ${{ env.CORE }}
           path: core
+          submodules: recursive
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
