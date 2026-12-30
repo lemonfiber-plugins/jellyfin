@@ -8,7 +8,7 @@ concurrency:
   group: probe-own-server-adapter
   cancel-in-progress: true
 env:
-  CORE: 8d89b8579c4a0e77721a63066ad793956a7f5bd0
+  CORE: e9074a2046a10b60ec5249ba0e7a443eca4157c8
   CARGO_TERM_COLOR: never
 jobs:
   judged:
