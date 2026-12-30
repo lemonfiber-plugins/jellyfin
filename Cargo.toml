@@ -14,7 +14,7 @@ name = "jellyfin-adapter"
 path = "src/main.rs"
 
 [dependencies]
-adapter-kit-jellyfin = { git = "https://github.com/lemonfiber/adapter-kit-jellyfin", rev = "f21e448f8750a4b7ed872c07cc7cc6a139e9edec" }
+adapter-kit-jellyfin = { git = "https://github.com/lemonfiber/adapter-kit-jellyfin", rev = "4fcb16ae1af3e8cbb0c3ee3490ec832dbdda96f8" }
 async-trait = "0.1"
 lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "8d89b8579c4a0e77721a63066ad793956a7f5bd0" }
 lemonfiber-contract = { git = "https://github.com/lemonfiber/lemonfiber", rev = "8d89b8579c4a0e77721a63066ad793956a7f5bd0" }

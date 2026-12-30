@@ -47,3 +47,56 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
+  recorded:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lemonfiber/lemonfiber
+          ref: ${{ env.CORE }}
+          path: core
+          submodules: recursive
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - name: One core for the adapter and the client it shares
+        run: |
+          mv core "$RUNNER_TEMP/core"
+          {
+            echo
+            echo '[patch."https://github.com/lemonfiber/lemonfiber"]'
+            for crate in adapter-kit contract pinned ports fixtures plugin; do
+              echo "lemonfiber-$crate = { path = \"$RUNNER_TEMP/core/crates/lemonfiber-$crate\" }"
+            done
+          } >> Cargo.toml
+          cargo metadata --format-version 1 > /dev/null
+          grep -c 'lemonfiber/lemonfiber?rev' Cargo.lock || echo "one core only"
+      - name: lemonfiber
+        run: |
+          cd "$RUNNER_TEMP/core" && cargo build --quiet --locked -p lemonfiber
+          cp target/debug/lemonfiber "$RUNNER_TEMP/lemonfiber" && rm -rf target
+      - name: The adapter's image
+        run: |
+          build="$(grep -oE '^FROM rust:[^ ]+' Dockerfile | cut -d' ' -f2)"
+          docker run --rm -v "$PWD:/src" -v "$RUNNER_TEMP/core:$RUNNER_TEMP/core" -w /src "$build" sh -c \
+            'apk add --no-cache musl-dev >/dev/null && cargo build --quiet --release --bin jellyfin-adapter --target-dir /tmp/t && cp /tmp/t/release/jellyfin-adapter /src/jellyfin-adapter'
+          { grep -E '^FROM gcr' Dockerfile; echo 'COPY jellyfin-adapter /jellyfin-adapter'; sed -n '/^USER/,$p' Dockerfile; } > "$RUNNER_TEMP/Dockerfile"
+          mkdir "$RUNNER_TEMP/image" && sudo mv jellyfin-adapter "$RUNNER_TEMP/image/"
+          docker build -q -t jellyfin-adapter:probe -f "$RUNNER_TEMP/Dockerfile" "$RUNNER_TEMP/image"
+      - name: The upstream images plugin.toml pins
+        run: |
+          python3 -c 'import tomllib; print("\n".join(s["image"] + "@" + s["digest"] for s in tomllib.load(open("plugin.toml", "rb"))["service"] if "fronts" not in s))' | xargs -n1 docker pull -q
+      - name: The recordings
+        run: |
+          git checkout -- Cargo.toml Cargo.lock
+          "$RUNNER_TEMP/lemonfiber" plugin record . --adapter jellyfin-adapter:probe || code=$?
+          git status --short
+          git add -A conformance fixtures
+          git diff --cached -- conformance fixtures | gzip -9 | base64 -w 180 | sed 's/^/GENERATED /'
+          exit "${code:-0}"
