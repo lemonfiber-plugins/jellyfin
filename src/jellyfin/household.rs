@@ -16,7 +16,7 @@ use adapter_kit_jellyfin::recounting::Activity;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{
-    Access, Allowed, Certificate, Failure, HoldAside, Household, Invited, Item, Member,
+    Access, Allowed, Certificate, Connecting, Failure, HoldAside, Household, Invited, Item, Member,
     NamedLibrary, Opening, PasswordChanged, PasswordsChanged, Playback, Session, SignInCode,
     Signed, Unrated,
 };
@@ -397,7 +397,7 @@ impl Making for Jellyfin {
     }
 
     async fn server(&self) -> Result<String, Failure> {
-        Ok(self.who().await?.id)
+        Ok(Connecting::who(self).await?.id)
     }
 
     async fn accounts(&self) -> Result<Vec<Member>, Failure> {
