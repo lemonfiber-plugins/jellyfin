@@ -224,6 +224,7 @@ impl Connecting for Jellyfin {
                 .filter(|library| reads_within(library, folder))
                 .map(|library| library.name)
                 .collect(),
+            exactly: true,
         })
     }
 
@@ -247,45 +248,34 @@ impl Connecting for Jellyfin {
     }
 }
 
-/// Whether the machine that names `path` so is one that writes `\\` between the steps of a path
-/// and reads its letters without their case.
-fn on_windows(path: &str) -> bool {
+/// Whether `path` is written with a drive or a share, whose steps `\\` tells apart too.
+fn on_a_drive_or_share(path: &str) -> bool {
     !path.starts_with('/')
 }
 
-/// `entry`, its steps joined with `/`, in `folder`, written as the machine that names `folder`
-/// so writes a path.
+/// `entry`, its steps joined with `/`, in `folder`, written as `folder` is.
 fn beneath(folder: &str, entry: &str) -> String {
-    if on_windows(folder) && folder.contains('\\') {
-        format!("{}\\{}", folder.trim_end_matches('\\'), entry.replace('/', "\\"))
+    if on_a_drive_or_share(folder) && folder.contains('\\') {
+        format!(
+            "{}\\{}",
+            folder.trim_end_matches('\\'),
+            entry.replace('/', "\\")
+        )
     } else {
         format!("{}/{entry}", folder.trim_end_matches('/'))
     }
 }
 
-/// The steps of `path`, as the machine that names it so tells them apart.
-fn steps(path: &str) -> Vec<String> {
-    let windows = on_windows(path);
-    path.split(|letter| letter == '/' || (windows && letter == '\\'))
-        .filter(|step| !step.is_empty())
-        .map(|step| {
-            if windows {
-                step.to_lowercase()
-            } else {
-                step.to_owned()
-            }
-        })
-        .collect()
-}
-
-/// Whether `library` reads `folder`, or a folder it is in: a path is another's only where each
-/// of its steps is.
+/// Whether `library` reads `folder`, or a folder it is in, each as it is written: Jellyfin does
+/// not say which system it runs on, so neither a letter's case nor a slash is taken for another.
 fn reads_within(library: &Library, folder: &str) -> bool {
-    let asked = steps(folder);
+    let separates = |letter: char| letter == '/' || (on_a_drive_or_share(folder) && letter == '\\');
+    let asked = folder.trim_end_matches(separates);
     library.locations.iter().any(|location| {
         !location.is_empty()
-            && on_windows(location) == on_windows(folder)
-            && asked.starts_with(&steps(location))
+            && asked
+                .strip_prefix(location.trim_end_matches(separates))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(separates))
     })
 }
 

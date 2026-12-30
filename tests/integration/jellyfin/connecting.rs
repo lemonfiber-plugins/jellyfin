@@ -413,6 +413,7 @@ async fn a_folder_is_seen_by_a_file_in_it_and_by_the_libraries_it_is_within() {
             Some(FolderSeen {
                 seen,
                 read_by: vec!["Films".to_owned(), "Everything".to_owned()],
+                exactly: true,
             })
         );
         assert!(last_to(&fake, "/Environment/ValidatePath")
@@ -434,8 +435,8 @@ async fn a_folder_is_seen_by_a_file_in_it_and_by_the_libraries_it_is_within() {
     assert!(reader(&refused).sees("/media", "Sintel.mkv").await.is_err());
 }
 
-/// A library reads a folder only where every step of its own path is one of that folder's, as
-/// the machine the server runs on tells steps apart.
+/// A library reads a folder only where its own path is that folder's or a folder's above it,
+/// letter for letter, whichever system the path is written for.
 #[tokio::test]
 async fn a_library_is_named_only_where_it_reads_that_very_folder_or_one_it_is_in() {
     for (folder, location, reads) in [
@@ -449,11 +450,14 @@ async fn a_library_is_named_only_where_it_reads_that_very_folder_or_one_it_is_in
         ("/media", "/Media", false),
         ("/media", "", false),
         (r"/media\films", "/media", false),
-        (r"D:\Media\films", r"d:\media", true),
-        (r"D:\Media\films", "D:/Media/", true),
+        (r"D:\Media\films", r"D:\Media", true),
+        (r"D:\Media\films", r"D:\", true),
+        (r"D:\Media\films", r"d:\media", false),
+        (r"D:\Media\films", "D:/Media/", false),
+        ("D:/Media/films", "D:/Media", true),
         (r"D:\Media2", r"D:\Media", false),
         (r"D:\media", "/media", false),
-        (r"\\nas\media\films", r"\\NAS\media", true),
+        (r"\\nas\media\films", r"\\nas\media", true),
     ] {
         let libraries = serde_json::json!([{ "Name": "One", "Locations": [location] }]);
         let fake = Fake::in_turn(vec![
