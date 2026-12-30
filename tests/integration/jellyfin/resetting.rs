@@ -423,6 +423,7 @@ async fn a_right_that_could_not_be_asked_for_is_told_as_no_answer() {
                     reason: "gone".to_owned(),
                     attempts: 1,
                     connected: true,
+                    timed_out: false,
                 })
             } else {
                 Ok(answered)
