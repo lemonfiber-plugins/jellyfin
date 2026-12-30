@@ -25,6 +25,9 @@ include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
 const MEDIA_SERVE_MINOR: u32 = 9;
 
+/// The minor of `identity.source` this adapter answers.
+const IDENTITY_MINOR: u32 = 3;
+
 /// What this adapter says it is: the contracts it speaks and the release it supports.
 #[must_use]
 pub fn about() -> About {
@@ -34,7 +37,11 @@ pub fn about() -> About {
                 "{}.{MEDIA_SERVE_MINOR}",
                 lemonfiber_contract::spoken(media::serve::CAPABILITY, media::serve::MAJOR)
             ),
-            lemonfiber_contract::spoken(identity::source::CAPABILITY, identity::source::MAJOR),
+            lemonfiber_contract::spoken_at(
+                identity::source::CAPABILITY,
+                identity::source::MAJOR,
+                IDENTITY_MINOR,
+            ),
         ],
         upstream: UPSTREAM.to_owned(),
         releases: vec![Release {

@@ -14,14 +14,23 @@ fn sign_ins(fake: &Fake) -> usize {
         .count()
 }
 
+/// A Jellyfin answering its sign-ins and its household each in turn, and the last of each
+/// from then on.
+fn asked_for(sign_ins: Vec<&str>, households: Vec<Answer>) -> Arc<Fake> {
+    let sign_ins = sign_ins
+        .into_iter()
+        .map(|said| Answer::reply(200, said))
+        .collect();
+    Fake::by_path_in_turn(vec![
+        ("/Users/AuthenticateByName", sign_ins),
+        ("/System/Info/Public", vec![Answer::reply(200, "{}")]),
+        ("/Users", households),
+    ])
+}
+
 #[tokio::test]
 async fn reads_carry_the_sign_in_they_already_made() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(200, HOUSEHOLD),
-        Answer::reply(200, HOUSEHOLD),
-        Answer::reply(200, HOUSEHOLD),
-    ]);
+    let fake = asked_for(vec![SIGNED_IN], vec![Answer::reply(200, HOUSEHOLD)]);
     let client = reader(&fake);
     for _ in 0..3 {
         assert!(client.household().await.is_ok());
@@ -31,13 +40,14 @@ async fn reads_carry_the_sign_in_they_already_made() {
 
 #[tokio::test]
 async fn a_token_the_server_no_longer_takes_is_minted_afresh_once() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(200, HOUSEHOLD),
-        Answer::reply(401, ""),
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(200, HOUSEHOLD),
-    ]);
+    let fake = asked_for(
+        vec![SIGNED_IN],
+        vec![
+            Answer::reply(200, HOUSEHOLD),
+            Answer::reply(401, ""),
+            Answer::reply(200, HOUSEHOLD),
+        ],
+    );
     let client = reader(&fake);
 
     assert!(client.household().await.is_ok());
@@ -60,12 +70,7 @@ impl Holding for Replaceable {
 
 #[tokio::test]
 async fn a_replaced_password_signs_in_afresh() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(200, HOUSEHOLD),
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(200, HOUSEHOLD),
-    ]);
+    let fake = asked_for(vec![SIGNED_IN], vec![Answer::reply(200, HOUSEHOLD)]);
     let held = Arc::new(Replaceable(Mutex::new(administrator())));
     let client = Jellyfin::new(fake.clone(), BASE, held.clone());
 

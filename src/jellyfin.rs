@@ -78,6 +78,8 @@ pub struct Jellyfin {
     server: Family,
     internal_tls: Option<lemonfiber_pinned::Https>,
     recounter: std::sync::OnceLock<lemonfiber_adapter_kit::recounting::Recounter>,
+    tried: Option<adapter_kit_jellyfin::opening::Notes>,
+    inviting: Option<adapter_kit_jellyfin::inviting::Inviting>,
 }
 
 impl std::ops::Deref for Jellyfin {
@@ -97,6 +99,31 @@ impl Jellyfin {
             internal_tls: encrypting::internal_tls(&base),
             server: Server::new(http, base, held),
             recounter: std::sync::OnceLock::new(),
+            tried: None,
+            inviting: None,
+        }
+    }
+
+    /// The same, noting beneath `configuration` each account it makes until it holds its
+    /// password.
+    #[must_use]
+    pub fn inviting_beneath(self, configuration: &std::path::Path) -> Self {
+        Self {
+            inviting: Some(adapter_kit_jellyfin::inviting::Inviting::in_directory(
+                configuration,
+            )),
+            ..self
+        }
+    }
+
+    /// Put an account whose making was cut off right, for as long as this runs, saying
+    /// through `narrator` what was left of one.
+    pub async fn putting_right(
+        self: Arc<Self>,
+        narrator: Arc<dyn lemonfiber_ports::narration::Narrator>,
+    ) {
+        if let Some(inviting) = &self.inviting {
+            inviting.put_right(self.as_ref(), narrator.as_ref()).await;
         }
     }
 
