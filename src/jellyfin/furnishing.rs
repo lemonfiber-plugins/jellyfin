@@ -85,7 +85,7 @@ impl Jellyfin {
             ("paths", folder),
             ("refreshLibrary", "true"),
         ]);
-        let body = serde_json::json!({ "LibraryOptions": {} });
+        let body = serde_json::json!({ "LibraryOptions": { "EnableRealtimeMonitor": true } });
         let response = self
             .as_admin(
                 Method::Post,

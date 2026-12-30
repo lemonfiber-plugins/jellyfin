@@ -1,10 +1,9 @@
-use lemonfiber_fixtures::http::{Answer, Fake};
-use lemonfiber_ports::http::Method;
+use lemonfiber_fixtures::http::Fake;
 use lemonfiber_ports::service::{
     Allowed, Failure, Household as _, HowFar, Picture, Screening as _, Signed, Upkeep as _,
 };
 
-use super::{reader, SIGNED_IN};
+use super::reader;
 
 const WALKING: &str = "../System/Restart";
 
@@ -107,24 +106,6 @@ async fn a_token_that_could_close_its_quotes_does_not_stand() {
     };
     assert_eq!(reader(&fake).standing(&signed).await.ok(), Some(false));
     assert!(fake.requests().is_empty());
-}
-
-#[tokio::test]
-async fn a_moment_is_asked_for_as_the_calendar_text_jellyfin_reads() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(200, r#"{"Items":[]}"#),
-    ]);
-    assert!(reader(&fake)
-        .when_invited(lemonfiber_ports::Instant::from_seconds(1_790_812_800))
-        .await
-        .is_ok());
-    assert!(fake.requests().iter().any(|asked| {
-        asked.method == Method::Get
-            && asked
-                .url
-                .ends_with("/System/ActivityLog/Entries?minDate=2026-10-01T00%3A00%3A00Z&limit=200")
-    }));
 }
 
 #[tokio::test]

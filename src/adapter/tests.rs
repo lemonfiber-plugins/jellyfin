@@ -64,7 +64,7 @@ fn it_speaks_each_contract_and_names_the_release_its_recordings_were_taken_from(
     let said = about();
     assert_eq!(
         said.speaks,
-        ["media.serve@1.9", "identity.source@1", "server.connect@1"]
+        ["media.serve@1.9", "identity.source@1.3", "server.connect@1"]
     );
     assert_eq!(said.upstream, UPSTREAM);
     assert_eq!(
