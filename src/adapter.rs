@@ -25,6 +25,9 @@ include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 
 const MEDIA_SERVE_MINOR: u32 = 9;
 
+/// The minor of `identity.source` this adapter answers.
+const IDENTITY_MINOR: u32 = 3;
+
 /// What this adapter says it is: the contracts it speaks and the release it supports.
 #[must_use]
 pub fn about() -> About {
@@ -34,7 +37,11 @@ pub fn about() -> About {
                 "{}.{MEDIA_SERVE_MINOR}",
                 lemonfiber_contract::spoken(media::serve::CAPABILITY, media::serve::MAJOR)
             ),
-            lemonfiber_contract::spoken(identity::source::CAPABILITY, identity::source::MAJOR),
+            lemonfiber_contract::spoken_at(
+                identity::source::CAPABILITY,
+                identity::source::MAJOR,
+                IDENTITY_MINOR,
+            ),
             lemonfiber_contract::spoken(server::connect::CAPABILITY, server::connect::MAJOR),
         ],
         upstream: UPSTREAM.to_owned(),
@@ -45,13 +52,13 @@ pub fn about() -> About {
     }
 }
 
-/// Both contracts, served from `jellyfin` under `key`, ready while Jellyfin answers.
+/// Each contract, served from `jellyfin` under `key`, ready while Jellyfin answers.
 #[must_use]
 pub fn kit(key: String, jellyfin: Arc<Jellyfin>) -> Kit {
     serving(Kit::new(key, about()), jellyfin)
 }
 
-/// Both contracts, served from `jellyfin` under `key`, telling the core what happened
+/// Each contract, served from `jellyfin` under `key`, telling the core what happened
 /// with its cursor kept beneath `configuration` and what it says said to `narrator`,
 /// and pushed to by Jellyfin at [`REACHED_AT`] where its Webhook plugin is installed.
 #[must_use]
@@ -73,7 +80,7 @@ pub fn recounting_kit(
     serving(Kit::new(key, about()).recounted_by(recounter), jellyfin)
 }
 
-/// `kit` ready while Jellyfin answers, serving both contracts from `jellyfin` beside what
+/// `kit` ready while Jellyfin answers, serving each contract from `jellyfin` beside what
 /// is counted from it.
 fn serving(kit: Kit, jellyfin: Arc<Jellyfin>) -> Kit {
     let asked = Arc::clone(&jellyfin);

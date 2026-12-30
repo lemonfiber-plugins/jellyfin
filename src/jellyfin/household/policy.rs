@@ -1,7 +1,7 @@
 use super::super::Jellyfin;
 use super::AccountResource;
 use lemonfiber_ports::http::{Method, Response};
-use lemonfiber_ports::service::{Allowed, Failure, Unrated};
+use lemonfiber_ports::service::{Allowed, Failure, HoldAside, Unrated};
 
 const EVERY_LIBRARY: &str = "EnableAllFolders";
 
@@ -29,8 +29,19 @@ pub(super) enum Edit<'a> {
     /// Switched on, its wrong passwords forgotten, bounded from here on, and narrowed to
     /// what was chosen.
     Claimable(&'a Allowed),
-    /// Switched off, and kept: no administrator any more first, where it was one.
+    /// Switched off, and kept, its wrong passwords forgotten: no administrator any more
+    /// first, where it was one.
     Suspend,
+    /// An administrator no more, and otherwise as it was.
+    Demote,
+    /// Signed in by the server's own passwords, and switched off in the same write.
+    Shut,
+    /// Switched on, its wrong passwords forgotten.
+    Open,
+    /// An administrator, and otherwise as it was.
+    Promote,
+    /// What a hold set aside put back, its wrong passwords forgotten.
+    Unhold(&'a HoldAside),
 }
 
 pub(super) async fn rewritten(
@@ -95,6 +106,26 @@ fn edited(policy: &mut serde_json::Map<String, serde_json::Value>, edit: &Edit<'
         }
         Edit::Suspend => {
             policy.insert(DISABLED.to_owned(), true.into());
+            policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
+        }
+        Edit::Demote => {
+            policy.insert(ADMINISTRATOR.to_owned(), false.into());
+        }
+        Edit::Shut => {
+            policy.insert(PROVIDER.to_owned(), super::OWN_PROVIDER.into());
+            policy.insert(DISABLED.to_owned(), true.into());
+        }
+        Edit::Open => {
+            policy.insert(DISABLED.to_owned(), false.into());
+            policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
+        }
+        Edit::Promote => {
+            policy.insert(ADMINISTRATOR.to_owned(), true.into());
+        }
+        Edit::Unhold(aside) => {
+            policy.insert(PROVIDER.to_owned(), aside.provider.clone().into());
+            policy.insert(WRONG_BEFORE_LOCKOUT.to_owned(), aside.allowed.into());
+            policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
         }
     }
 }
@@ -129,6 +160,8 @@ const STILL_ON: &str = "the account administers Jellyfin no more and is still sw
      ask again";
 
 const DISABLED: &str = "IsDisabled";
+
+const PROVIDER: &str = "AuthenticationProviderId";
 
 const WRONG_SO_FAR: &str = "InvalidLoginAttemptCount";
 

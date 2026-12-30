@@ -7,17 +7,38 @@ permissions:
 concurrency:
   group: probe-own-server-adapter
   cancel-in-progress: true
+env:
+  CORE: 8d89b8579c4a0e77721a63066ad793956a7f5bd0
+  CARGO_TERM_COLOR: never
 jobs:
   judged:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: lemonfiber/lemonfiber
+          ref: ${{ env.CORE }}
+          path: core
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
           components: clippy, rustfmt
+      - name: One core for the adapter and the client it shares
+        run: |
+          mv core "$RUNNER_TEMP/core"
+          {
+            echo
+            echo '[patch."https://github.com/lemonfiber/lemonfiber"]'
+            for crate in adapter-kit contract pinned ports fixtures plugin; do
+              echo "lemonfiber-$crate = { path = \"$RUNNER_TEMP/core/crates/lemonfiber-$crate\" }"
+            done
+          } >> Cargo.toml
+          cargo metadata --format-version 1 > /dev/null
+          grep -c 'lemonfiber/lemonfiber?rev' Cargo.lock || echo "one core only"
       - name: Tests
         run: cargo test --no-fail-fast
       - name: Format and clippy

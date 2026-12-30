@@ -14,7 +14,7 @@ use adapter_kit_jellyfin::client::{Opened, PUBLIC_INFO};
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Answering, Connecting, Failure, FolderSeen, Guessing, LetIn, LetInBy, OwnAccount,
+    Answering, ApprovalCode, Connecting, Failure, FolderSeen, Guessing, LetIn, LetInBy, OwnAccount,
 };
 use serde::Deserialize;
 use tokio::time::Instant;
@@ -159,7 +159,7 @@ impl Connecting for Jellyfin {
         })
     }
 
-    async fn ask_in(&self) -> Result<Option<String>, Failure> {
+    async fn ask_in(&self) -> Result<Option<ApprovalCode>, Failure> {
         self.is_the_one_held_for().await?;
         self.codes.keep(None);
         let response = self
@@ -179,7 +179,10 @@ impl Connecting for Jellyfin {
             secret: issued.secret,
             asked: Instant::now(),
         }));
-        Ok(Some(issued.code))
+        Ok(Some(ApprovalCode {
+            code: issued.code,
+            lasts_s: u32::try_from(CODE_KEPT.as_secs()).unwrap_or(u32::MAX),
+        }))
     }
 
     async fn let_in(&self, by: &LetInBy, account: &OwnAccount) -> Result<LetIn, Failure> {
@@ -200,9 +203,9 @@ impl Connecting for Jellyfin {
         Ok(made)
     }
 
-    async fn sees(&self, folder: &str, mark: &str) -> Result<FolderSeen, Failure> {
+    async fn sees(&self, folder: &str, entry: &str) -> Result<FolderSeen, Failure> {
         let body = serde_json::json!({
-            "Path": beneath(folder, mark), "ValidateWritable": false, "IsFile": true,
+            "Path": beneath(folder, entry), "ValidateWritable": false, "IsFile": true,
         });
         let response = self
             .as_admin(Method::Post, VALIDATE_PATH, Some(body.to_string()))
@@ -215,11 +218,13 @@ impl Connecting for Jellyfin {
             seen,
             read_by: self
                 .libraries()
-                .await?
+                .await
+                .map_err(|failure| self.unquoted(failure))?
                 .into_iter()
                 .filter(|library| reads_within(library, folder))
                 .map(|library| library.name)
                 .collect(),
+            exactly: true,
         })
     }
 
@@ -243,25 +248,48 @@ impl Connecting for Jellyfin {
     }
 }
 
-/// `mark` in `folder`, written as the machine that names `folder` so writes a path.
-fn beneath(folder: &str, mark: &str) -> String {
-    let separator = if folder.contains('\\') && !folder.contains('/') {
-        '\\'
-    } else {
-        '/'
-    };
-    format!("{}{separator}{mark}", folder.trim_end_matches(separator))
+/// Whether `path` is written with a drive or a share, whose steps `\\` tells apart too.
+fn on_a_drive_or_share(path: &str) -> bool {
+    !path.starts_with('/')
 }
 
-/// Whether `library` reads `folder`, or a folder it is in.
+/// `entry`, its steps joined with `/`, in `folder`, written as `folder` is.
+fn beneath(folder: &str, entry: &str) -> String {
+    if on_a_drive_or_share(folder) && folder.contains('\\') {
+        format!(
+            "{}\\{}",
+            folder.trim_end_matches('\\'),
+            entry.replace('/', "\\")
+        )
+    } else {
+        format!("{}/{entry}", folder.trim_end_matches('/'))
+    }
+}
+
+/// Whether `library` reads `folder`, or a folder it is in, each as it is written: Jellyfin does
+/// not say which system it runs on, so neither a letter's case nor a slash is taken for another.
 fn reads_within(library: &Library, folder: &str) -> bool {
-    let folder = folder.trim_end_matches(['/', '\\']);
+    let separates = |letter: char| letter == '/' || (on_a_drive_or_share(folder) && letter == '\\');
+    let asked = folder.trim_end_matches(separates);
     library.locations.iter().any(|location| {
-        let location = location.trim_end_matches(['/', '\\']);
-        folder
-            .strip_prefix(location)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '\\']))
+        !location.is_empty()
+            && asked
+                .strip_prefix(location.trim_end_matches(separates))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(separates))
     })
+}
+
+impl Jellyfin {
+    /// `failure`, without the words the server refused with, which may name a library that has
+    /// nothing to do with the stack.
+    fn unquoted(&self, failure: Failure) -> Failure {
+        match failure {
+            Failure::Refused { .. } => self
+                .endpoint()
+                .refused("the libraries the server holds could not be read"),
+            other => other,
+        }
+    }
 }
 
 /// A request to `path` from [`LETTING_IN_DEVICE`].
