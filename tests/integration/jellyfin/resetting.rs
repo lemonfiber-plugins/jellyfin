@@ -9,6 +9,7 @@ use lemonfiber_ports::service::{Failure, HoldAside, Household as _};
 
 use super::{administrator, reader};
 
+const SERVER: &str = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
 const ANA: &str = "a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3";
 
 const OWNER: &str = "b8e4b8e4b8e4b8e4b8e4b8e4b8e4b8e4";
@@ -164,7 +165,14 @@ impl House {
                     "Date".to_owned(),
                     "Tue, 29 Dec 2026 00:48:15 GMT".to_owned(),
                 )],
-                ..reply(200, "{}")
+                ..reply(
+                    200,
+                    serde_json::json!({
+                        "Id": SERVER, "ServerName": "media", "Version": "10.11.11",
+                        "StartupWizardCompleted": true,
+                    })
+                    .to_string(),
+                )
             },
             (Method::Get, "/Auth/Providers") => {
                 reply(200, format!(r#"[{{"Name":"Default","Id":"{OWN}"}}]"#))
@@ -550,8 +558,9 @@ async fn an_account_is_given_no_empty_password_and_none_is_made_that_cannot_be_n
 
 #[tokio::test(start_paused = true)]
 async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs() {
-    let noted = |id: &str| {
+    let noted = |server: &str, id: &str| {
         serde_json::json!({
+            "server": server,
             "making": {
                 "name": "bea", "before": [OWNER, ANA], "begun": null, "id": id, "left": null,
             },
@@ -559,7 +568,8 @@ async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs
         })
         .to_string()
     };
-    for used in [false, true] {
+    let elsewhere = "6f".repeat(16);
+    for (server, used) in [(SERVER, false), (SERVER, true), (elsewhere.as_str(), false)] {
         let dir = Scratch::new("jellyfin-put-right");
         let house = house(Account::named(ANA, "ana", &OLD));
         let bea = "c1d2".repeat(8);
@@ -568,7 +578,7 @@ async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs
             made.used = used.then_some("2026-12-01T00:00:00Z");
             house.accounts.push(made);
         });
-        assert!(std::fs::write(dir.path().join("inviting.json"), noted(&bea)).is_ok());
+        assert!(std::fs::write(dir.path().join("inviting.json"), noted(server, &bea)).is_ok());
         let heard = Arc::new(lemonfiber_fixtures::heard::Heard::default());
         let client = Arc::new(asking(&house).inviting_beneath(dir.path()));
 
@@ -581,7 +591,13 @@ async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs
         let left = seen(&house, |house| {
             house.accounts.iter().find(|one| one.id == bea).cloned()
         });
-        if used {
+        if server == elsewhere {
+            assert!(
+                left.is_some_and(|left| !left.off),
+                "it is of another server"
+            );
+            assert_eq!(seen(&house, |house| house.changes), 0);
+        } else if used {
             assert!(left.is_some_and(|left| left.off));
             assert_eq!(heard.said().len(), 1);
         } else {
