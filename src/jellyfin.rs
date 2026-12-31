@@ -22,6 +22,7 @@ mod library;
 mod metering;
 mod proxies;
 mod recounting;
+mod replacing;
 mod screening;
 mod serving;
 mod setup;
@@ -80,6 +81,7 @@ pub struct Jellyfin {
     recounter: std::sync::OnceLock<lemonfiber_adapter_kit::recounting::Recounter>,
     tried: Option<adapter_kit_jellyfin::opening::Notes>,
     inviting: Option<adapter_kit_jellyfin::inviting::Inviting>,
+    replacing: replacing::Replacing,
 }
 
 impl std::ops::Deref for Jellyfin {
@@ -101,6 +103,7 @@ impl Jellyfin {
             recounter: std::sync::OnceLock::new(),
             tried: None,
             inviting: None,
+            replacing: replacing::Replacing::default(),
         }
     }
 

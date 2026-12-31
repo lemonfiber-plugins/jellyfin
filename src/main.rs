@@ -43,6 +43,7 @@ async fn serve(settings: &Settings) -> Result<(), String> {
     let jellyfin = Arc::new(jellyfin);
     tokio::spawn(Arc::clone(&jellyfin).settling());
     tokio::spawn(Arc::clone(&jellyfin).putting_right(Arc::new(Logged)));
+    tokio::spawn(Arc::clone(&jellyfin).looking_again(Arc::new(Logged)));
     let listener = tokio::net::TcpListener::bind(&settings.listen)
         .await
         .map_err(|why| format!("{} could not be listened on: {why}", settings.listen))?;

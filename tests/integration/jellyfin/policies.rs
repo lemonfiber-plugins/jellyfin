@@ -93,36 +93,29 @@ async fn one_who_lost_the_role_and_is_still_on_is_said_and_finished_when_asked_a
         let demoted = demoted.get("Policy").cloned().unwrap_or_default();
         let mut expected = vec![(false, false)];
         expected.extend(failing.iter().map(|_| (false, true)));
+        expected.push((false, true));
         let mut takes = vec![Takes::PutsBack(demoted)];
-        let refused = failing.len() < TRIES;
         takes.extend(failing);
-        if !refused {
-            expected.push((false, true));
-        }
-        let (came, written) = suspended(ADMINISTERS, takes, if refused { 3 } else { 2 }).await;
+        let (came, written) = suspended(ADMINISTERS, takes, 2).await;
         assert!(
-            matches!(came.first(), Some(Err(why))
+            matches!(came.as_slice(), [Err(why), Ok(())]
                 if why.contains("administers Jellyfin no more and is still switched on")),
             "{came:?}"
         );
-        assert_eq!(came.last(), Some(&Ok(())), "{came:?}");
-        if refused {
-            expected.push((false, true));
-        }
         assert_eq!(written, expected);
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_only_administrator_keeps_the_role_and_is_not_switched_off() {
-    let refused = vec![Takes::Answers(403)];
+    let refused = vec![Takes::Answers(403); 2];
     let (came, written) = suspended(ADMINISTERS, refused, 1).await;
     assert!(
         matches!(came.as_slice(), [Err(why)] if why.contains("the only account that has it")
             && why.contains("still switched on")),
         "{came:?}"
     );
-    assert_eq!(written, [(false, false)]);
+    assert_eq!(written, [(false, false), (false, false)]);
 
     let broken = vec![Takes::Answers(500); TRIES];
     let (came, written) = suspended(ADMINISTERS, broken, 1).await;
