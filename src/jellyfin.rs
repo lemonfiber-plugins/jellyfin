@@ -2,8 +2,10 @@
 //! account on rather than a key.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use adapter_kit_jellyfin::client::{Dialect, Server};
+use lemonfiber_adapter_kit::signing::{CountedBy, Limits};
 use lemonfiber_ports::http::Http;
 
 use crate::credential::Holding;
@@ -48,6 +50,15 @@ pub struct Speaking;
 impl Dialect for Speaking {
     const SERVICE: &str = SERVICE;
     const NAME: &str = "Jellyfin";
+    const LIMITS: Limits = Limits {
+        shuts_out_at: 4,
+        counted_by: CountedBy::Account,
+        counts_for: None,
+        forgets_once_taken: true,
+        at_once: 1,
+        shut_for: Duration::from_secs(130),
+        rates: &[],
+    };
     const SIGNING_IN_HEADER: &str = AUTHORIZATION_HEADER;
     const TOKEN_HEADER: &str = AUTHORIZATION_HEADER;
 

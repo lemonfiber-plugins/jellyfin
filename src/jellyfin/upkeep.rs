@@ -104,7 +104,7 @@ async fn refreshed(jellyfin: &Jellyfin, id: &str) -> Result<(), Failure> {
     if !crate::shape::an_id(id) {
         return Err(jellyfin
             .endpoint()
-            .refused("that names nothing the media server holds"));
+            .refused_itself("that names nothing the media server holds"));
     }
     let asked = form_encoded(&REFRESHED);
     let response = jellyfin

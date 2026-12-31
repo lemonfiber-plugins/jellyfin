@@ -64,7 +64,7 @@ pub(super) async fn reset(
     owed: bool,
 ) -> Result<(), Failure> {
     if password.is_empty() {
-        return Err(jellyfin.endpoint().refused(super::NO_PASSWORD));
+        return Err(jellyfin.endpoint().refused_itself(super::NO_PASSWORD));
     }
     let account = held(jellyfin, id).await?;
     let policy = account.policy.as_ref();
@@ -72,7 +72,7 @@ pub(super) async fn reset(
         return Err(Family::unsupported(ELSEWHERE));
     }
     if account.name.to_lowercase() == jellyfin.credential()?.username.to_lowercase() {
-        return Err(jellyfin.endpoint().refused(OUR_OWN));
+        return Err(jellyfin.endpoint().refused_itself(OUR_OWN));
     }
     let owes = jellyfin
         .rights
@@ -80,14 +80,14 @@ pub(super) async fn reset(
         .is_some_and(|rights| rights.owes(id));
     let administers = policy.is_some_and(|policy| policy.administrator);
     if administers && !owed && !owes {
-        return Err(jellyfin.endpoint().refused(NOT_OWED));
+        return Err(jellyfin.endpoint().refused_itself(NOT_OWED));
     }
     jellyfin.untried(id)?;
     if !owed && !owes {
         return given(jellyfin, &account, password).await;
     }
     let Some(rights) = &jellyfin.rights else {
-        return Err(jellyfin.endpoint().refused(NOWHERE));
+        return Err(jellyfin.endpoint().refused_itself(NOWHERE));
     };
     rights
         .reset(&jellyfin.server, id, &account.name, password)
@@ -126,7 +126,7 @@ async fn proved(
     let Some(signed) = signed.filter(|signed| signed.id == account.id) else {
         let off = policy::rewritten(jellyfin, &account.id, &Edit::Suspend).await;
         let said = if off.is_ok() { NOT_PROVEN } else { STILL_ON };
-        return Err(jellyfin.endpoint().refused(said));
+        return Err(jellyfin.endpoint().refused_itself(said));
     };
     let leaving = Family::carried(
         &jellyfin.request(Method::Post, "/Sessions/Logout", None),
@@ -140,7 +140,7 @@ async fn proved(
 /// counted from none.
 pub(super) async fn lock_after(jellyfin: &Jellyfin, id: &str, wrong: u32) -> Result<(), Failure> {
     if wrong == 0 {
-        return Err(jellyfin.endpoint().refused(NO_NUMBER));
+        return Err(jellyfin.endpoint().refused_itself(NO_NUMBER));
     }
     let release = super::release(jellyfin).await?;
     if release.locking() != super::Locking::Keeps {
@@ -149,12 +149,12 @@ pub(super) async fn lock_after(jellyfin: &Jellyfin, id: &str, wrong: u32) -> Res
     let account = held(jellyfin, id).await?;
     let policy = account.policy.as_ref();
     if policy.is_some_and(PolicyResource::closed) {
-        return Err(jellyfin.endpoint().refused(HELD_CLOSED));
+        return Err(jellyfin.endpoint().refused_itself(HELD_CLOSED));
     }
     match policy.and_then(PolicyResource::locks) {
         Some(Locks::After { .. }) => return Ok(()),
         Some(Locks::Never) => {}
-        _ => return Err(jellyfin.endpoint().refused(NO_NUMBER_READ)),
+        _ => return Err(jellyfin.endpoint().refused_itself(NO_NUMBER_READ)),
     }
     jellyfin.untried(id)?;
     policy::rewritten(jellyfin, id, &Edit::LockAfter(wrong)).await

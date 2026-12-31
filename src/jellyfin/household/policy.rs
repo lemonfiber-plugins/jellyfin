@@ -60,7 +60,7 @@ pub(super) async fn rewritten(
         policy.insert(ADMINISTRATOR.to_owned(), false.into());
         if let Some(refusal) = jellyfin.stood(id, &policy, &MOVING).await? {
             if refusal.status == KEPT {
-                return Err(jellyfin.endpoint().refused(STILL_ADMINISTERS));
+                return Err(jellyfin.endpoint().refused_itself(STILL_ADMINISTERS));
             }
             return jellyfin.endpoint().expect_success(&refusal);
         }

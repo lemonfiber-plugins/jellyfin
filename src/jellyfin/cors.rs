@@ -21,7 +21,7 @@ pub(super) async fn allow_origins(jellyfin: &Jellyfin, origins: &[String]) -> Re
     if origins.is_empty() {
         return Err(jellyfin
             .endpoint()
-            .refused("an allow-list of no origin would let every browser in"));
+            .refused_itself("an allow-list of no origin would let every browser in"));
     }
     if let Some(origin) = origins
         .iter()

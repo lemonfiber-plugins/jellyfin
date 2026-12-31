@@ -263,12 +263,12 @@ impl Household for Jellyfin {
             return made(self, serde_json::json!({ "Name": name })).await;
         };
         if password.is_empty() {
-            return Err(self.endpoint().refused(NO_PASSWORD));
+            return Err(self.endpoint().refused_itself(NO_PASSWORD));
         }
         let Some(inviting) = &self.inviting else {
             return Err(self
                 .endpoint()
-                .refused("this adapter has nowhere to note an account being made"));
+                .refused_itself("this adapter has nowhere to note an account being made"));
         };
         inviting.invited(self, name, password).await
     }
@@ -525,7 +525,7 @@ async fn release(jellyfin: &Jellyfin) -> Result<Release, Failure> {
     let request = jellyfin.request(Method::Get, "/System/Info/Public", None);
     let response = jellyfin.endpoint().send(&request).await?;
     let named: ReleaseResource = jellyfin.endpoint().decode(&response, NO_RELEASE)?;
-    Release::read(&named.version).ok_or_else(|| jellyfin.endpoint().refused(NO_RELEASE))
+    Release::read(&named.version).ok_or_else(|| jellyfin.endpoint().refused_itself(NO_RELEASE))
 }
 
 /// The account Jellyfin makes where it is asked for `asked`.

@@ -55,6 +55,10 @@ impl MediaServer for Jellyfin {
             opened_by(self, name, password).await?;
         } else {
             self.endpoint().expect_success(&created)?;
+            self.server.given(&Credential {
+                username: name.to_owned(),
+                password: password.to_owned(),
+            });
         }
 
         let completed = self
@@ -72,12 +76,13 @@ async fn opened_by(jellyfin: &Jellyfin, name: &str, password: &str) -> Result<()
         username: name.to_owned(),
         password: password.to_owned(),
     };
+    jellyfin.server.ask_again(&ours);
     match jellyfin.server.signed_in(&ours, SETUP_DEVICE).await {
         Ok(session) => {
             left(jellyfin, &session).await;
             Ok(())
         }
-        Err(Failure::Unauthorised { .. }) => Err(jellyfin.endpoint().refused(
+        Err(why) if why.is_unauthorised() => Err(jellyfin.endpoint().refused_itself(
             "Jellyfin already holds a first account, and the password given does not open it",
         )),
         Err(failure) => Err(failure),

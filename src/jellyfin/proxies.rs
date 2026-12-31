@@ -18,7 +18,9 @@ pub(super) async fn known_proxies(jellyfin: &Jellyfin) -> Result<Vec<String>, Fa
 
 pub(super) async fn trust_only(jellyfin: &Jellyfin, address: &str) -> Result<(), Failure> {
     if address.trim().is_empty() {
-        return Err(jellyfin.endpoint().refused("no address was given to trust"));
+        return Err(jellyfin
+            .endpoint()
+            .refused_itself("no address was given to trust"));
     }
     PROXIES.only(jellyfin, address).await
 }

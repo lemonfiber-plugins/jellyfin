@@ -109,7 +109,7 @@ impl Jellyfin {
             .collect::<Option<Vec<&str>>>()
             .ok_or_else(|| {
                 self.endpoint()
-                    .refused("Jellyfin names a library without its id")
+                    .refused_itself("Jellyfin names a library without its id")
             })?;
         if ids.is_empty() {
             return Ok(());

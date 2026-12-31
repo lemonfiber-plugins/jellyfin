@@ -117,7 +117,7 @@ impl Jellyfin {
             .find(|task| task.key == LOOKING_KEY)
             .ok_or_else(|| {
                 self.endpoint()
-                    .refused("Jellyfin names no task that looks over its libraries")
+                    .refused_itself("Jellyfin names no task that looks over its libraries")
             })
     }
 
@@ -130,7 +130,7 @@ impl Jellyfin {
             }
             tokio::time::sleep(BETWEEN).await;
         }
-        Err(self.endpoint().refused(BUSY))
+        Err(self.endpoint().refused_itself(BUSY))
     }
 
     /// Stop the look that is running, where one is. What it had yet to do is done by the
@@ -189,7 +189,7 @@ impl Jellyfin {
             .max()
             .ok_or_else(|| {
                 self.endpoint()
-                    .refused("Jellyfin does not say when its libraries were made")
+                    .refused_itself("Jellyfin does not say when its libraries were made")
             })
     }
 }

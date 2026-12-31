@@ -211,7 +211,7 @@ async fn opened(
     if !authorised {
         return Err(jellyfin
             .endpoint()
-            .refused("the media server would not authorise the code it had just issued"));
+            .refused_itself("the media server would not authorise the code it had just issued"));
     }
     let body = serde_json::json!({ "Secret": pending.secret }).to_string();
     let response = jellyfin
@@ -230,7 +230,7 @@ async fn opened(
     if opened.token.is_empty() {
         return Err(jellyfin
             .endpoint()
-            .refused("the media server opened a session with no token"));
+            .refused_itself("the media server opened a session with no token"));
     }
     Ok(Some(opened.token))
 }
@@ -268,7 +268,7 @@ async fn pictured(
     if !fetched.is_success() {
         return Err(jellyfin
             .endpoint()
-            .refused("the media server would not answer the picture"));
+            .refused_itself("the media server would not answer the picture"));
     }
     let served = fetched.header("content-type").map(str::to_owned);
     Ok(fetched

@@ -156,7 +156,7 @@ impl Tuning for Jellyfin {
         else {
             return Err(self
                 .endpoint()
-                .refused("the guide's window falls outside the calendar"));
+                .refused_itself("the guide's window falls outside the calendar"));
         };
         let held = aired(self.scheduled(&watchable, &from, &until, None).await?);
         let ages = self.ages(&policy).await?;
@@ -368,18 +368,18 @@ impl Jellyfin {
         let Some(source) = opened.sources.into_iter().next() else {
             return Err(self
                 .endpoint()
-                .refused("Jellyfin opened no live stream for the channel"));
+                .refused_itself("Jellyfin opened no live stream for the channel"));
         };
         let Some(live_stream) = source.live_stream.filter(|id| !id.is_empty()) else {
             return Err(self
                 .endpoint()
-                .refused("Jellyfin opened the channel without a live stream"));
+                .refused_itself("Jellyfin opened the channel without a live stream"));
         };
         if let Some(tuned) = tuned(channel, &source.id, &live_stream, source.path.as_deref()) {
             return Ok(tuned);
         }
         self.closed(&live_stream).await?;
-        Err(self.endpoint().refused(
+        Err(self.endpoint().refused_itself(
             "Jellyfin opened the channel without buffering it itself, so its stream is only at the tuner",
         ))
     }

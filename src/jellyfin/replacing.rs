@@ -93,7 +93,7 @@ pub(super) async fn replaced(jellyfin: &Jellyfin, replacement: &str) -> Result<(
     if replacement.is_empty() {
         return Err(jellyfin
             .endpoint()
-            .refused("no replacement password was given"));
+            .refused_itself("no replacement password was given"));
     }
     let mut look = jellyfin.replacing.look.lock().await;
     let in_force = jellyfin.credential()?;
@@ -122,6 +122,7 @@ async fn looked(jellyfin: &Jellyfin) -> Option<String> {
         username: held.username,
         password: look.before.clone(),
     };
+    jellyfin.server.ask_again(&before);
     match opened(jellyfin, &before).await {
         Ok(None) => None,
         Ok(Some(session)) => Some(match put(jellyfin, &before, session, &look.set).await {
@@ -166,7 +167,7 @@ async fn held_to(
     if !an_id(&session.user) {
         return Err(jellyfin
             .endpoint()
-            .refused("the sign-in named no account Jellyfin could hold"));
+            .refused_itself("the sign-in named no account Jellyfin could hold"));
     }
     for _ in 0..ENDINGS {
         changed(jellyfin, session, &before.password, &before.password).await?;
@@ -180,6 +181,7 @@ async fn held_to(
     };
     for _ in 0..SETS {
         changed(jellyfin, session, &before.password, password).await?;
+        jellyfin.server.given(&after);
         let new = opened(jellyfin, &after).await.map_err(|_| unknown())?;
         let old = if before.password == password {
             None
@@ -192,10 +194,10 @@ async fn held_to(
                 *session = new;
                 return Ok(());
             }
-            (None, None) => return Err(jellyfin.endpoint().refused(NOT_TAKEN)),
+            (None, None) => return Err(jellyfin.endpoint().refused_itself(NOT_TAKEN)),
         }
     }
-    Err(jellyfin.endpoint().refused(NOT_HELD))
+    Err(jellyfin.endpoint().refused_itself(NOT_HELD))
 }
 
 /// The new password set, and whether it is in force not known.
@@ -221,7 +223,7 @@ async fn changed(
     );
     let response = jellyfin.endpoint().send(&changing).await?;
     match jellyfin.endpoint().expect_success(&response) {
-        Err(Failure::Unauthorised { .. }) => Err(jellyfin.endpoint().refused(NOT_IN_FORCE)),
+        Err(Failure::Unauthorised { .. }) => Err(jellyfin.endpoint().refused_itself(NOT_IN_FORCE)),
         answered => answered,
     }
 }
@@ -246,7 +248,7 @@ async fn alone(jellyfin: &Jellyfin, session: &Opened) -> Result<bool, Failure> {
 /// The session signing in with `credential` opens, or nothing where Jellyfin refuses it.
 async fn opened(jellyfin: &Jellyfin, credential: &Credential) -> Result<Option<Opened>, Failure> {
     match jellyfin.server.signed_in(credential, SETUP_DEVICE).await {
-        Err(Failure::Unauthorised { .. }) => Ok(None),
+        Err(why) if why.is_unauthorised() => Ok(None),
         signed => signed.map(Some),
     }
 }
