@@ -34,14 +34,10 @@ pub(super) enum Edit<'a> {
     /// Switched off, and kept, its wrong passwords forgotten: no administrator any more
     /// first, where it was one.
     Suspend,
-    /// An administrator no more, and otherwise as it was.
-    Demote,
     /// Signed in by the server's own passwords, and switched off in the same write.
     Shut,
     /// Switched on, its wrong passwords forgotten.
     Open,
-    /// An administrator, and otherwise as it was.
-    Promote,
     /// What a hold set aside put back, its wrong passwords forgotten.
     Unhold(&'a HoldAside),
 }
@@ -98,9 +94,6 @@ fn edited(policy: &mut Policy, edit: &Edit<'_>) {
             policy.insert(DISABLED.to_owned(), true.into());
             policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
         }
-        Edit::Demote => {
-            policy.insert(ADMINISTRATOR.to_owned(), false.into());
-        }
         Edit::Shut => {
             policy.insert(PROVIDER.to_owned(), super::OWN_PROVIDER.into());
             policy.insert(DISABLED.to_owned(), true.into());
@@ -108,9 +101,6 @@ fn edited(policy: &mut Policy, edit: &Edit<'_>) {
         Edit::Open => {
             policy.insert(DISABLED.to_owned(), false.into());
             policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
-        }
-        Edit::Promote => {
-            policy.insert(ADMINISTRATOR.to_owned(), true.into());
         }
         Edit::Unhold(aside) => {
             policy.insert(PROVIDER.to_owned(), aside.provider.clone().into());

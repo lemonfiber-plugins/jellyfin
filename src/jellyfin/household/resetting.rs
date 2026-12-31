@@ -24,8 +24,8 @@ const OUR_OWN: &str = "that is the account lemonfiber itself signs in to Jellyfi
 
 const NOT_OWED: &str = "the account administers Jellyfin, and nothing was changed";
 
-const KEEPS_THE_RIGHT: &str = "Jellyfin did not let the administrator's right be taken from the \
-     account, which it switches off only without that right, so nothing was changed";
+const NOWHERE: &str =
+    "this adapter has nowhere to note an administrator being reset, and nothing was changed";
 
 const NOT_PROVEN: &str = "Jellyfin refused the new password at a sign-in, as it also does \
      outside the hours an account may be used, so the account is switched off";
@@ -64,19 +64,24 @@ pub(super) async fn reset(
     if account.name.to_lowercase() == jellyfin.credential()?.username.to_lowercase() {
         return Err(jellyfin.endpoint().refused(OUR_OWN));
     }
+    let owes = jellyfin
+        .rights
+        .as_ref()
+        .is_some_and(|rights| rights.owes(id));
     let administers = policy.is_some_and(|policy| policy.administrator);
-    if administers && !owed {
+    if administers && !owed && !owes {
         return Err(jellyfin.endpoint().refused(NOT_OWED));
     }
     jellyfin.untried(id)?;
-    if administers {
-        demoted(jellyfin, id).await?;
+    if !owed && !owes {
+        return given(jellyfin, &account, password).await;
     }
-    given(jellyfin, &account, password).await?;
-    if owed {
-        policy::rewritten(jellyfin, id, &Edit::Promote).await?;
-    }
-    Ok(())
+    let Some(rights) = &jellyfin.rights else {
+        return Err(jellyfin.endpoint().refused(NOWHERE));
+    };
+    rights
+        .reset(&jellyfin.server, id, &account.name, password)
+        .await
 }
 
 /// Have `account` open with `password` alone, switched off until it does, and prove it.
@@ -89,14 +94,6 @@ pub(super) async fn given(
     worded(jellyfin, &account.id, password).await?;
     policy::rewritten(jellyfin, &account.id, &Edit::Open).await?;
     proved(jellyfin, account, password).await
-}
-
-/// Take the administrator's right from the account `id`.
-async fn demoted(jellyfin: &Jellyfin, id: &str) -> Result<(), Failure> {
-    match policy::rewritten(jellyfin, id, &Edit::Demote).await {
-        Err(Failure::Unauthorised { .. }) => Err(jellyfin.endpoint().refused(KEEPS_THE_RIGHT)),
-        answered => answered,
-    }
 }
 
 /// Set the password of the account `id`, one Jellyfin could hold, which ends every session it has.
