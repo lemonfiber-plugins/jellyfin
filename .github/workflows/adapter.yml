@@ -1,7 +1,8 @@
 # The adapter's image builds, runs as lemonfiber runs it (the operator's uid, the
 # key owner-only, read-only, no capabilities) and answers its own health check
-# under the plugin's key; run as its own user, it cannot read the key. Nothing is pushed: a signed
-# tag is the only thing that publishes (release.yml).
+# under the plugin's key; run as its own user, it cannot read the key. It sets up an empty
+# Jellyfin, the one plugin.toml pins, before any credential is written down. Nothing is pushed: a
+# signed tag is the only thing that publishes (release.yml).
 name: adapter
 on: [pull_request]
 permissions:
@@ -55,3 +56,47 @@ jobs:
             echo "::error::the image started without being able to read the plugin's key as its own user"
             exit 1
           fi
+      - name: An empty Jellyfin is set up before any credential is written down
+        run: |
+          set -euo pipefail
+          served="$(awk -F'"' '/^image/ { image = $2 } /^digest/ { print image "@" $2; exit }' plugin.toml)"
+          key="$(cat "$configuration/lemonfiber.key")"
+          drawn="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+          echo "::add-mask::$key"
+          echo "::add-mask::$drawn"
+          docker network create set-up >/dev/null
+          docker run -d --name empty-server --network set-up "$served" >/dev/null
+          docker run -d --name adapter-first --network set-up --user "$(id -u):$(id -g)" \
+            --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:18080:8080 -v "$configuration:/config" \
+            jellyfin-adapter:check --upstream http://empty-server:8096 >/dev/null
+          answer="$(mktemp)"
+          asked() {
+            local call="$1" body="$2"
+            curl -sS --max-time 120 -o "$answer" -w '%{http_code}' \
+              -H "authorization: Bearer $key" -H 'content-type: application/json' \
+              -d "$body" "http://127.0.0.1:18080/lemonfiber/identity.source/v1/$call" || true
+          }
+          held() {
+            local what="$1" answered="$2" said="$3"
+            if [ "$answered" != 200 ] || ! grep -q "$said" "$answer"; then
+              echo "::error::$what: HTTP $answered $(cat "$answer")"
+              docker logs adapter-first
+              docker logs --tail 40 empty-server
+              exit 1
+            fi
+          }
+          for _ in $(seq 1 90); do
+            status="$(asked startup_completed '{}')"
+            [ "$status" = 200 ] && break
+            sleep 2
+          done
+          held "an empty Jellyfin is not set up yet" "$status" '^false$'
+          held "it is set up with nothing written down" \
+            "$(asked create_admin "{\"name\":\"owner\",\"password\":\"$drawn\"}")" '^null$'
+          held "it is set up now" "$(asked startup_completed '{}')" '^true$'
+          printf '{"username":"owner","password":"%s"}' "$drawn" > "$configuration/upstream.json"
+          held "its administrator is signed in to once written down" \
+            "$(asked household '{}')" '"name":"owner"'
+          docker rm -fv adapter-first empty-server >/dev/null
+          docker network rm set-up >/dev/null
