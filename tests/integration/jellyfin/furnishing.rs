@@ -7,6 +7,8 @@ const MOVIES: &str = "/data/media/movies";
 
 const TV: &str = "/data/media/tv";
 
+const SCAN: &str = "/Library/Refresh";
+
 const READING_TV: &str =
     r#"[{"Name":"Shows","Locations":["/data/media/tv/"],"CollectionType":"tvshows"}]"#;
 
@@ -46,7 +48,16 @@ fn holding(libraries: &str, folder_there: u16) -> std::sync::Arc<Fake> {
             "/Library/VirtualFolders?",
             Answer::reply(204, ""),
         ),
+        (Method::Post, SCAN, Answer::reply(204, "")),
     ])
+}
+
+/// How often a scan of every library was asked for, and whether nothing was after the last.
+fn scans(fake: &Fake) -> (usize, bool) {
+    let written = written(fake);
+    let asked = written.iter().filter(|(_, url)| url.ends_with(SCAN));
+    let last = written.last().is_some_and(|(_, url)| url.ends_with(SCAN));
+    (asked.count(), last)
 }
 
 fn written(fake: &Fake) -> Vec<(Method, String)> {
@@ -80,6 +91,10 @@ async fn a_library_is_added_for_a_folder_no_library_reads_and_one_that_does_is_l
             (
                 Method::Post,
                 "http://127.0.0.1:8096/Library/VirtualFolders?name=Movies&collectionType=movies&paths=%2Fdata%2Fmedia%2Fmovies&refreshLibrary=true".to_owned()
+            ),
+            (
+                Method::Post,
+                "http://127.0.0.1:8096/Library/Refresh".to_owned()
             ),
         ]
     );
@@ -169,4 +184,61 @@ async fn libraries_that_cannot_be_read_or_an_add_refused_are_failures() {
         reader(&refusing).furnish(&[filed("movies", MOVIES)]).await,
         Err(Failure::Refused { .. })
     ));
+}
+
+#[tokio::test]
+async fn one_scan_is_asked_for_after_the_last_library_and_none_where_none_was_added() {
+    let both = holding("[]", 204);
+    let furnished = reader(&both)
+        .furnish(&[filed("movies", MOVIES), filed("tv", TV)])
+        .await;
+    assert!(furnished.is_ok(), "{furnished:?}");
+    assert_eq!(scans(&both), (1, true));
+
+    let held = holding(READING_TV, 204);
+    let furnished = reader(&held).furnish(&[filed("tv", TV)]).await;
+    assert!(furnished.is_ok(), "{furnished:?}");
+    assert_eq!(scans(&held), (0, false));
+}
+
+/// What furnishing films and series comes to on a server that answers the adds and the scan
+/// so, and how often it was asked to scan.
+async fn furnishing(adds: Vec<Answer>, scan: Answer) -> (Result<Vec<Furnished>, Failure>, usize) {
+    let fake = Fake::by_route_in_turn(vec![
+        (
+            Method::Post,
+            "/Users/AuthenticateByName",
+            vec![Answer::reply(200, SIGNED_IN)],
+        ),
+        (
+            Method::Get,
+            "/Library/VirtualFolders",
+            vec![Answer::reply(200, "[]")],
+        ),
+        (
+            Method::Post,
+            "/Environment/ValidatePath",
+            vec![Answer::reply(204, "")],
+        ),
+        (Method::Post, "/Library/VirtualFolders?", adds),
+        (Method::Post, SCAN, vec![scan]),
+    ]);
+    let came = reader(&fake)
+        .furnish(&[filed("movies", MOVIES), filed("tv", TV)])
+        .await;
+    (came, scans(&fake).0)
+}
+
+#[tokio::test]
+async fn a_library_added_before_one_that_fails_is_still_scanned_and_a_scan_refused_is_said() {
+    let adds = vec![Answer::reply(204, ""), Answer::reply(500, "")];
+    let (came, scanned) = furnishing(adds, Answer::reply(204, "")).await;
+    assert!(matches!(came, Err(Failure::Refused { .. })), "{came:?}");
+    assert_eq!(scanned, 1);
+
+    for scan in [Answer::reply(500, ""), Answer::unreached("gone")] {
+        let (came, scanned) = furnishing(vec![Answer::reply(204, "")], scan).await;
+        assert!(came.is_err(), "{came:?}");
+        assert_eq!(scanned, 1);
+    }
 }

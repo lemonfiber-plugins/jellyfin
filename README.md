@@ -62,6 +62,12 @@ Every one of these files is owner-only. lemonfiber runs the adapter as the opera
 the adapter can read them; the image's own user cannot. The image is distroless,
 non-root, with no shell and no package manager.
 
+## When a new title shows
+
+Jellyfin watches each library the adapter adds, and scans them all every twelve hours.
+The first title in a folder that was empty may stay unseen until that scan: press **Scan
+All Libraries** under **Dashboard**, **Libraries** to see it at once.
+
 ## Live TV and the browser
 
 - **Channels.** The adapter answers a member's channels only where that member's

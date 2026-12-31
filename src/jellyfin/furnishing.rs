@@ -1,6 +1,10 @@
 //! A library for each media type the stack files that Jellyfin takes, added where its folder
 //! exists and no library reads it, and none Jellyfin already holds renamed, re-pointed or
 //! removed.
+//!
+//! Jellyfin 12.4 passes over the scan a new library asks for while another scan runs, and a
+//! running one may have read its libraries before the new one was there. So one scan of every
+//! library is asked for after the last is added, which starts a running one again.
 
 use async_trait::async_trait;
 use lemonfiber_ports::http::Method;
@@ -11,6 +15,9 @@ use super::Jellyfin;
 use lemonfiber_adapter_kit::endpoint::form_encoded;
 
 const LIBRARIES: &str = "/Library/VirtualFolders";
+
+/// Where a scan of every library is asked for, a running one started again.
+const SCAN: &str = "/Library/Refresh";
 
 const VALIDATE_PATH: &str = "/Environment/ValidatePath";
 
@@ -95,11 +102,16 @@ impl Jellyfin {
             .await?;
         self.endpoint().expect_success(&response)
     }
-}
 
-#[async_trait]
-impl Furnishing for Jellyfin {
-    async fn furnish(&self, filed: &[FiledAt]) -> Result<Vec<Furnished>, Failure> {
+    /// Have every library scanned from the start.
+    async fn scanned(&self) -> Result<(), Failure> {
+        let response = self.as_admin(Method::Post, SCAN, None).await?;
+        self.endpoint().expect_success(&response)
+    }
+
+    /// Give each of `filed` its library where it has none, saying in `adds` whether any was
+    /// added.
+    async fn given(&self, filed: &[FiledAt], adds: &mut bool) -> Result<Vec<Furnished>, Failure> {
         let mut libraries = self.libraries().await?;
         let mut furnished = Vec::with_capacity(filed.len());
         for one in filed {
@@ -111,6 +123,7 @@ impl Furnishing for Jellyfin {
                     let there = self.exists(&one.folder).await?;
                     if there {
                         self.added(kind, &one.folder).await?;
+                        *adds = true;
                         libraries.push(Library {
                             name: kind.name.to_owned(),
                             locations: vec![one.folder.clone()],
@@ -125,5 +138,15 @@ impl Furnishing for Jellyfin {
             });
         }
         Ok(furnished)
+    }
+}
+
+#[async_trait]
+impl Furnishing for Jellyfin {
+    async fn furnish(&self, filed: &[FiledAt]) -> Result<Vec<Furnished>, Failure> {
+        let mut adds = false;
+        let furnished = self.given(filed, &mut adds).await;
+        let scanned = if adds { self.scanned().await } else { Ok(()) };
+        furnished.and_then(|furnished| scanned.map(|()| furnished))
     }
 }
