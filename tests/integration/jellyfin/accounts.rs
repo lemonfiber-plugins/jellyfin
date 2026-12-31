@@ -25,9 +25,17 @@ async fn an_account_without_a_password_reads_as_unclaimed() {
 
 #[tokio::test]
 async fn offering_an_account_sends_no_password() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN),
-        Answer::reply(200, r#"{"Id":"1","Name":"ana","HasPassword":false}"#),
+    let ana =
+        r#"{"Id":"a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3","Name":"ana","HasPassword":false,"Policy":{}}"#;
+    let fake = Fake::by_route(vec![
+        (
+            Method::Post,
+            "/Users/AuthenticateByName",
+            Answer::reply(200, SIGNED_IN),
+        ),
+        (Method::Post, "/Users/New", Answer::reply(200, ana)),
+        (Method::Post, "/Policy", Answer::reply(204, "")),
+        (Method::Get, "/Users/", Answer::reply(200, ana)),
     ]);
 
     let made = reader(&fake).invite("ana", None).await;

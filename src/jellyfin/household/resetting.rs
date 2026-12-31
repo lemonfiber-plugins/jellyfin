@@ -34,7 +34,7 @@ const STILL_ON: &str = "Jellyfin refused the new password at a sign-in, and the 
      not be switched off again";
 
 /// The account `id`, as Jellyfin holds it.
-async fn held(jellyfin: &Jellyfin, id: &str) -> Result<UserResource, Failure> {
+pub(super) async fn held(jellyfin: &Jellyfin, id: &str) -> Result<UserResource, Failure> {
     if !an_id(id) {
         return Err(jellyfin.misshapen("an account"));
     }
@@ -70,7 +70,7 @@ pub(super) async fn reset(
     }
     jellyfin.untried(id)?;
     if administers {
-        demoted(jellyfin, id).await?;
+        policy::demoted(jellyfin, id, KEEPS_THE_RIGHT).await?;
     }
     given(jellyfin, id, password).await?;
     proved(jellyfin, &account, password).await?;
@@ -87,21 +87,13 @@ pub(super) async fn given(jellyfin: &Jellyfin, id: &str, password: &str) -> Resu
     policy::rewritten(jellyfin, id, &Edit::Open).await
 }
 
-/// Take the administrator's right from the account `id`.
-async fn demoted(jellyfin: &Jellyfin, id: &str) -> Result<(), Failure> {
-    match policy::rewritten(jellyfin, id, &Edit::Demote).await {
-        Err(Failure::Unauthorised { .. }) => Err(jellyfin.endpoint().refused(KEEPS_THE_RIGHT)),
-        answered => answered,
-    }
-}
-
 /// Set the password of the account `id`, which ends every session it has.
 async fn worded(jellyfin: &Jellyfin, id: &str, password: &str) -> Result<(), Failure> {
     let body = serde_json::json!({ "NewPw": password }).to_string();
     let response = jellyfin
         .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))
         .await?;
-    jellyfin.endpoint().expect_success(&response)
+    policy::taken(jellyfin, &response)
 }
 
 /// Prove that `password` opens `account`, by a sign-in that is ended again, and switch the

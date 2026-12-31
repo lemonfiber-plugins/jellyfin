@@ -6,8 +6,7 @@ use super::{reader, SIGNED_IN};
 
 const ANA: &str = "a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3";
 
-const HELD: &str =
-    r#"{"Policy":{"EnableAllFolders":true,"IsDisabled":true,"EnableRemoteAccess":false}}"#;
+const HELD: &str = r#"{"Policy":{"EnableAllFolders":true,"IsDisabled":true,"EnableRemoteAccess":false,"InvalidLoginAttemptCount":4,"LoginAttemptsBeforeLockout":8}}"#;
 
 async fn written(
     edit: impl AsyncFnOnce(&jellyfin_adapter::jellyfin::Jellyfin) -> bool,
@@ -157,7 +156,7 @@ async fn the_only_administrator_keeps_the_role_and_is_not_switched_off() {
 }
 
 #[tokio::test]
-async fn a_claimable_account_is_switched_on_bounded_and_narrowed() {
+async fn a_claimable_account_is_switched_on_and_narrowed_and_allows_as_many_wrong_passwords() {
     let chosen = Allowed {
         libraries: Some(vec!["films".to_owned()]),
         age_limit: None,
@@ -171,7 +170,7 @@ async fn a_claimable_account_is_switched_on_bounded_and_narrowed() {
     );
     assert_eq!(
         policy.get("LoginAttemptsBeforeLockout"),
-        Some(&serde_json::json!(5))
+        Some(&serde_json::json!(8))
     );
     assert_eq!(
         policy.get("EnableAllFolders"),
@@ -206,4 +205,22 @@ async fn letting_unrated_things_through_holds_none_back() {
         policy.get("BlockUnratedItems"),
         Some(&serde_json::json!([]))
     );
+}
+
+#[tokio::test]
+async fn a_change_jellyfin_forbids_is_refused_in_its_own_words() {
+    let why = "There must be at least one enabled user in the system.";
+    for (said, told) in [
+        (why.to_owned(), why),
+        (format!("\"{why}\""), why),
+        (String::new(), "rejected the credential"),
+        ("\" \"".to_owned(), "rejected the credential"),
+    ] {
+        let forbidden = Answer::reply(403, said);
+        let (came, _) = suspended(A_MEMBER, A_MEMBER, vec![forbidden], 1).await;
+        assert!(
+            matches!(came.as_slice(), [Err(why)] if why.contains(told)),
+            "{came:?}"
+        );
+    }
 }

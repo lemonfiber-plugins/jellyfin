@@ -21,6 +21,9 @@ static OLD: LazyLock<String> = LazyLock::new(a_password);
 
 static NEW: LazyLock<String> = LazyLock::new(another_password);
 
+/// What Jellyfin answers where an account allows any number of wrong passwords.
+const ANY_NUMBER: i64 = -1;
+
 fn no_password() -> String {
     String::new()
 }
@@ -79,6 +82,19 @@ impl Account {
     }
 }
 
+/// What goes wrong at a Jellyfin.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trouble {
+    /// It makes an account and answers nothing of it.
+    LosesTheMaking,
+    /// It lets no administrator's right be taken.
+    KeepsTheRight,
+    /// Somebody signs in to an account while it is made.
+    EnteredWhileMade,
+    /// It writes nothing of what an account is allowed.
+    WritesNoPolicy,
+}
+
 /// A Jellyfin keeping its accounts as the pinned one does, which stops answering once it was
 /// asked for a number of changes.
 struct House {
@@ -86,8 +102,7 @@ struct House {
     changes: usize,
     cut_after: Option<usize>,
     opened: usize,
-    loses_the_making: bool,
-    keeps_the_right: bool,
+    trouble: Option<Trouble>,
 }
 
 type Shared = Arc<Mutex<House>>;
@@ -100,8 +115,7 @@ fn house(ana: Account) -> Shared {
         changes: 0,
         cut_after: None,
         opened: 0,
-        loses_the_making: false,
-        keeps_the_right: false,
+        trouble: None,
     }))
 }
 
@@ -118,6 +132,12 @@ fn ana(house: &Shared) -> Account {
             .find(|one| one.id == ANA)
             .cloned()
             .unwrap_or_else(|| Account::named("", "", &no_password()))
+    })
+}
+
+fn named(house: &Shared, name: &str) -> Option<Account> {
+    seen(house, |house| {
+        house.accounts.iter().find(|one| one.name == name).cloned()
     })
 }
 
@@ -176,12 +196,14 @@ impl House {
             (Method::Post, "/Users/New") => {
                 self.changes += 1;
                 let id = "c1d2".repeat(8);
-                self.accounts.push(Account::named(
-                    &id,
-                    &text(&body, "Name"),
-                    &text(&body, "Password"),
-                ));
-                if self.loses_the_making {
+                let mut made = Account::named(&id, &text(&body, "Name"), &text(&body, "Password"));
+                made.allowed = ANY_NUMBER;
+                if self.trouble == Some(Trouble::EnteredWhileMade) {
+                    made.used = Some("2026-12-29T00:48:15Z");
+                    made.sessions.push("somebody".to_owned());
+                }
+                self.accounts.push(made);
+                if self.trouble == Some(Trouble::LosesTheMaking) {
                     return reply(503, "");
                 }
                 self.read(&id)
@@ -242,7 +264,10 @@ impl House {
     }
 
     fn policy(&mut self, id: &str, policy: &serde_json::Value) -> Response {
-        let keeps = self.keeps_the_right;
+        if self.trouble == Some(Trouble::WritesNoPolicy) {
+            return reply(500, "no");
+        }
+        let keeps = self.trouble == Some(Trouble::KeepsTheRight);
         let Some(account) = self.accounts.iter_mut().find(|one| one.id == id) else {
             return reply(404, "");
         };
@@ -393,7 +418,9 @@ async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
     assert!(told.contains("nothing was changed"), "{told}");
     assert_eq!(ana(&house_of_one), administrator);
 
-    seen(&house_of_one, |house| house.keeps_the_right = true);
+    seen(&house_of_one, |house| {
+        house.trouble = Some(Trouble::KeepsTheRight);
+    });
     let told = detail(asking(&house_of_one).reset(ANA, &NEW, true).await);
     assert!(told.contains("nothing was changed"), "{told}");
     assert_eq!(ana(&house_of_one), administrator);
@@ -528,12 +555,8 @@ async fn an_account_made_with_a_password_holds_it_from_the_call_that_makes_it() 
     let made = client.invite("bea", Some(NEW.as_str())).await.ok();
 
     assert!(made.is_some_and(|made| made.name == "bea" && made.claimed));
-    assert_eq!(seen(&house, |house| house.changes), 1);
-    assert!(seen(&house, |house| house.accounts.iter().any(|one| one
-        .name
-        == "bea"
-        && one.opens(&NEW)
-        && !one.opens(&no_password()))));
+    assert!(named(&house, "bea")
+        .is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password()) && bea.allowed == 5));
 
     let told = client.invite("ANA", Some(NEW.as_str())).await.err();
     assert!(told.is_some_and(|why| why.to_string().contains("already")));
@@ -600,7 +623,9 @@ async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_s
     let dir = Scratch::new("jellyfin-unanswered");
     let house = house(Account::named(ANA, "ana", &OLD));
     let client = asking(&house).inviting_beneath(dir.path());
-    seen(&house, |house| house.loses_the_making = true);
+    seen(&house, |house| {
+        house.trouble = Some(Trouble::LosesTheMaking);
+    });
 
     let told = client.invite("bea", Some(NEW.as_str())).await.err();
 
@@ -610,13 +635,93 @@ async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_s
     });
     assert!(left.is_some_and(|bea| bea.off));
 
-    seen(&house, |house| house.loses_the_making = false);
+    seen(&house, |house| house.trouble = None);
     let taken = client.invite("bea", Some(NEW.as_str())).await.ok();
 
     assert!(taken.is_some_and(|taken| taken.name == "bea" && taken.claimed));
-    let left = seen(&house, |house| {
-        house.accounts.iter().find(|one| one.name == "bea").cloned()
-    });
-    assert!(left.is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password())));
+    assert!(named(&house, "bea")
+        .is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password()) && bea.allowed == 5));
     assert_eq!(seen(&house, |house| house.accounts.len()), 3);
+}
+
+#[tokio::test]
+async fn an_account_whose_wrong_passwords_are_not_bounded_is_taken_away() {
+    for made_with in [Some(NEW.as_str()), None] {
+        let dir = Scratch::new("jellyfin-unbounded");
+        let house = house(Account::named(ANA, "ana", &OLD));
+        let client = asking(&house).inviting_beneath(dir.path());
+        seen(&house, |house| {
+            house.trouble = Some(Trouble::WritesNoPolicy);
+        });
+
+        assert!(client.invite("bea", made_with).await.is_err());
+
+        assert_eq!(named(&house, "bea"), None);
+    }
+}
+
+#[tokio::test]
+async fn an_account_somebody_signed_in_to_while_it_was_made_is_not_switched_on() {
+    let dir = Scratch::new("jellyfin-entered");
+    let house = house(Account::named(ANA, "ana", &OLD));
+    let client = asking(&house).inviting_beneath(dir.path());
+    seen(&house, |house| {
+        house.trouble = Some(Trouble::EnteredWhileMade);
+    });
+
+    let told = client.invite("bea", Some(NEW.as_str())).await.err();
+    assert!(told.is_some_and(|why| why.to_string().contains("while it was being made")));
+    assert!(named(&house, "bea").is_some_and(|bea| bea.off && bea.sessions.is_empty()));
+
+    let told = client.invite("cleo", None).await.err();
+    assert!(told.is_some_and(|why| why.to_string().contains("while it was being made")));
+}
+
+#[tokio::test]
+async fn an_account_made_without_a_password_that_cannot_be_taken_away_is_named() {
+    let house = house(Account::named(ANA, "ana", &OLD));
+    seen(&house, |house| house.cut_after = Some(1));
+
+    let told = asking(&house).invite("bea", None).await.err();
+
+    assert!(told.is_some_and(|why| why.to_string().contains("made for bea is still there")));
+}
+
+/// Jellyfin stops answering after the account is made, and after it is bounded.
+#[tokio::test]
+async fn an_account_whose_making_jellyfin_left_unfinished_is_made_again_and_bounded() {
+    for cut_after in [1, 2] {
+        let dir = Scratch::new("jellyfin-bounded");
+        let house = house(Account::named(ANA, "ana", &OLD));
+        let client = asking(&house).inviting_beneath(dir.path());
+        seen(&house, |house| house.cut_after = Some(cut_after));
+        assert!(client.invite("bea", Some(NEW.as_str())).await.is_err());
+
+        seen(&house, |house| house.cut_after = None);
+        assert!(client.invite("bea", Some(NEW.as_str())).await.is_ok());
+
+        assert!(named(&house, "bea").is_some_and(|bea| bea.opens(&NEW) && bea.allowed == 5));
+        assert_eq!(seen(&house, |house| house.accounts.len()), 3);
+    }
+}
+
+#[tokio::test]
+async fn an_account_kept_from_before_keeps_the_number_somebody_gave_it() {
+    let dir = Scratch::new("jellyfin-kept-number");
+    let house = house(Account::named(ANA, "ana", &OLD));
+    let client = asking(&house).inviting_beneath(dir.path());
+    seen(&house, |house| {
+        house.trouble = Some(Trouble::LosesTheMaking);
+    });
+    assert!(client.invite("bea", Some(NEW.as_str())).await.is_err());
+    seen(&house, |house| {
+        house.trouble = None;
+        for bea in house.accounts.iter_mut().filter(|one| one.name == "bea") {
+            bea.allowed = 8;
+        }
+    });
+
+    assert!(client.invite("bea", Some(NEW.as_str())).await.is_ok());
+
+    assert!(named(&house, "bea").is_some_and(|bea| bea.opens(&NEW) && bea.allowed == 8));
 }
