@@ -35,6 +35,8 @@ struct Room {
     gone: bool,
     /// Whether it says that it took a password and opens with none.
     shuts: bool,
+    /// Whether it answers no sign-in once a new password was set.
+    dazed: bool,
     /// Whether it cannot say who is signed in where.
     unread: bool,
     set: Vec<Set>,
@@ -176,6 +178,9 @@ impl Room {
     }
 
     fn signed_in(&mut self, password: &str, carried: &str) -> (u16, String) {
+        if self.dazed && self.set.iter().any(|(from, to)| from != to) {
+            return (500, String::new());
+        }
         if password != self.password {
             return (401, String::new());
         }
@@ -352,6 +357,17 @@ async fn a_new_password_that_opens_nothing_is_refused_and_not_unauthorised() {
     });
     let told = detail(house.replaced(&a_word()).await);
     assert!(told.contains("did not take the new password"), "{told}");
+}
+
+#[tokio::test]
+async fn a_sign_in_that_proves_nothing_after_the_change_leaves_it_unknown() {
+    let house = house(Room {
+        dazed: true,
+        ..Room::default()
+    });
+    let came = house.replaced(&a_word()).await;
+    assert!(matches!(came, Err(Failure::Unavailable { .. })), "{came:?}");
+    assert_eq!(house.password(), a_word());
 }
 
 #[tokio::test]

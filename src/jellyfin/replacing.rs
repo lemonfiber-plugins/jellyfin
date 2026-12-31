@@ -4,7 +4,8 @@
 //! for over a minute is active again, and with it the password it had. So every other session
 //! of the account is ended first, by setting the password in force to itself, which ends no
 //! session of anybody else. The new password then has to open and the one before to be
-//! refused, and a minute later that is looked at once more.
+//! refused, and a minute later that is looked at once more. Once the new one was set, a sign-in
+//! that says neither leaves it unknown which one is in force, whatever kept it from saying so.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +18,7 @@ use serde::Deserialize;
 use tokio::sync::{Mutex, Notify};
 use tokio::time::Instant;
 
-use super::{Family, Jellyfin};
+use super::{Family, Jellyfin, SERVICE};
 use crate::credential::Credential;
 use crate::shape::an_id;
 
@@ -179,11 +180,11 @@ async fn held_to(
     };
     for _ in 0..SETS {
         changed(jellyfin, session, &before.password, password).await?;
-        let new = opened(jellyfin, &after).await?;
+        let new = opened(jellyfin, &after).await.map_err(|_| unknown())?;
         let old = if before.password == password {
             None
         } else {
-            opened(jellyfin, before).await?
+            opened(jellyfin, before).await.map_err(|_| unknown())?
         };
         match (new, old) {
             (_, Some(old)) => *session = old,
@@ -195,6 +196,13 @@ async fn held_to(
         }
     }
     Err(jellyfin.endpoint().refused(NOT_HELD))
+}
+
+/// The new password set, and whether it is in force not known.
+fn unknown() -> Failure {
+    Failure::Unavailable {
+        service: SERVICE.to_owned(),
+    }
 }
 
 /// Set the password of the account of `session` from `current` to `password`, which ends every
