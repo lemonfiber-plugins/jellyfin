@@ -1,0 +1,24 @@
+name: probe-admin
+on:
+  push:
+    branches: ["probe/admin-*"]
+permissions:
+  contents: read
+jobs:
+  admin:
+    name: ${{ matrix.server }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ["10.11.11", "12.4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - run: cargo build --locked
+      - env:
+          SERVER: ${{ matrix.server }}
+        run: python3 -u probe/admin.py "${SERVER}" "$PWD/target/debug/jellyfin-adapter" 60
