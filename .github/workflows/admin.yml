@@ -1,0 +1,22 @@
+name: probe-off-admin
+on:
+  push:
+    branches: ["probe/off-admin-*"]
+permissions:
+  contents: read
+jobs:
+  admin:
+    name: ${{ matrix.server }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ["10.11.11", "12.4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          SERVER: ${{ matrix.server }}
+        run: python3 -u probe/off_admin.py "${SERVER}"
