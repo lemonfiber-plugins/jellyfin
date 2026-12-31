@@ -183,3 +183,20 @@ async fn a_try_that_was_cut_off_is_settled_at_the_start() {
     Arc::new(reader(&silent)).settling().await;
     assert!(silent.requests().is_empty());
 }
+
+/// An account that is off already still has its wrong passwords forgotten.
+#[tokio::test]
+async fn an_account_that_is_off_already_has_its_wrong_passwords_forgotten() {
+    let kept = configuration("opening-off-already");
+    let four = serde_json::json!({ "IsDisabled": true, "InvalidLoginAttemptCount": 4 });
+    let off = serde_json::json!({ "IsDisabled": true });
+    let reads = vec![account(&four), account(&off)];
+    let fake = holding(reads, Answer::reply(401, ""));
+    let client = Arc::new(reader(&fake).trying_beneath(&kept));
+
+    assert!(client.suspend(ANA).await.is_ok());
+
+    let last = written(&fake).pop().unwrap_or_default();
+    assert_eq!(last.get("InvalidLoginAttemptCount"), Some(&0.into()));
+    assert_eq!(last.get("IsDisabled"), Some(&true.into()));
+}
