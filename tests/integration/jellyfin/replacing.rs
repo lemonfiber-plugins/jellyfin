@@ -46,7 +46,7 @@ struct Room {
 struct Written(Mutex<Credential>);
 
 impl Holding for Written {
-    fn credential(&self) -> Result<Credential, String> {
+    fn credential(&self) -> Result<Credential, &'static str> {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(held.clone())
     }

@@ -60,11 +60,11 @@ async fn a_token_the_server_no_longer_takes_is_minted_afresh_once() {
 struct Replaceable(Mutex<Credential>);
 
 impl Holding for Replaceable {
-    fn credential(&self) -> Result<Credential, String> {
+    fn credential(&self) -> Result<Credential, &'static str> {
         self.0
             .lock()
             .map(|held| held.clone())
-            .map_err(|_| "unreadable".to_owned())
+            .map_err(|_| "unreadable")
     }
 }
 

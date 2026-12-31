@@ -60,9 +60,9 @@ pub(super) async fn mint(jellyfin: &Jellyfin, app: &str) -> Result<String, Failu
         .collect();
     match (new.pop(), new.is_empty()) {
         (Some(key), true) => Ok(key),
-        _ => Err(jellyfin.endpoint().refused(&format!(
-            "a key was minted as {app} and the key list does not show exactly one new one"
-        ))),
+        _ => Err(jellyfin
+            .endpoint()
+            .refused_itself("a key was minted and the key list does not show exactly one new one")),
     }
 }
 

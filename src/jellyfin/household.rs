@@ -11,6 +11,7 @@ use adapter_kit_jellyfin::client::{Dialect, SIGN_IN};
 use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
+use lemonfiber_adapter_kit::endpoint::Endpoint;
 use lemonfiber_contract::capabilities::identity::source;
 use lemonfiber_contract::Reasoned;
 use lemonfiber_ports::http::Method;
@@ -417,8 +418,8 @@ impl Household for Jellyfin {
 
 #[async_trait]
 impl Making for Jellyfin {
-    fn service(&self) -> &'static str {
-        super::SERVICE
+    fn endpoint(&self) -> &Endpoint {
+        self.server.endpoint()
     }
 
     async fn server(&self) -> Result<String, Failure> {

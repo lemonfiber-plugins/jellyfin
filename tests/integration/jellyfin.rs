@@ -10,8 +10,8 @@ const BASE: &str = "http://127.0.0.1:8096";
 struct Nothing;
 
 impl Holding for Nothing {
-    fn credential(&self) -> Result<Credential, String> {
-        Err("upstream.json could not be opened: not found".to_owned())
+    fn credential(&self) -> Result<Credential, &'static str> {
+        Err("upstream.json could not be opened")
     }
 }
 

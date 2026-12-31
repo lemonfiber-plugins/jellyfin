@@ -53,7 +53,12 @@ impl Jellyfin {
     /// Let a note of a try on the account `id` go, before its count is put at none.
     pub(super) fn untried(&self, id: &str) -> Result<(), Failure> {
         let forgotten = self.tried.as_ref().map_or(Ok(()), |notes| notes.forget(id));
-        forgotten.map_err(|why| self.endpoint().refused(&why))
+        forgotten.map_err(|why| {
+            self.endpoint().refused_by_the_machine(
+                "what a try has to put back could not be let go of beside the adapter",
+                &why,
+            )
+        })
     }
 }
 

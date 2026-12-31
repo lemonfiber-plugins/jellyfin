@@ -76,8 +76,7 @@ pub(super) async fn rewritten(
         });
     done.map_err(|why| {
         if administered {
-            let detail = format!("{STILL_ON}: {why}");
-            jellyfin.endpoint().refused(&detail)
+            jellyfin.endpoint().refused_after(STILL_ON, &why)
         } else {
             why
         }
