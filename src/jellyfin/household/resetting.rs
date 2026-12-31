@@ -34,7 +34,7 @@ const STILL_ON: &str = "Jellyfin refused the new password at a sign-in, and the 
      not be switched off again";
 
 /// The account `id`, as Jellyfin holds it.
-async fn held(jellyfin: &Jellyfin, id: &str) -> Result<UserResource, Failure> {
+pub(super) async fn held(jellyfin: &Jellyfin, id: &str) -> Result<UserResource, Failure> {
     if !an_id(id) {
         return Err(jellyfin.misshapen("an account"));
     }
@@ -72,19 +72,23 @@ pub(super) async fn reset(
     if administers {
         demoted(jellyfin, id).await?;
     }
-    given(jellyfin, id, password).await?;
-    proved(jellyfin, &account, password).await?;
+    given(jellyfin, &account, password).await?;
     if owed {
         policy::rewritten(jellyfin, id, &Edit::Promote).await?;
     }
     Ok(())
 }
 
-/// Have the account `id` open with `password` alone, switched off until it does.
-pub(super) async fn given(jellyfin: &Jellyfin, id: &str, password: &str) -> Result<(), Failure> {
-    policy::rewritten(jellyfin, id, &Edit::Shut).await?;
-    worded(jellyfin, id, password).await?;
-    policy::rewritten(jellyfin, id, &Edit::Open).await
+/// Have `account` open with `password` alone, switched off until it does, and prove it.
+pub(super) async fn given(
+    jellyfin: &Jellyfin,
+    account: &UserResource,
+    password: &str,
+) -> Result<(), Failure> {
+    policy::rewritten(jellyfin, &account.id, &Edit::Shut).await?;
+    worded(jellyfin, &account.id, password).await?;
+    policy::rewritten(jellyfin, &account.id, &Edit::Open).await?;
+    proved(jellyfin, account, password).await
 }
 
 /// Take the administrator's right from the account `id`.
@@ -95,8 +99,8 @@ async fn demoted(jellyfin: &Jellyfin, id: &str) -> Result<(), Failure> {
     }
 }
 
-/// Set the password of the account `id`, which ends every session it has.
-async fn worded(jellyfin: &Jellyfin, id: &str, password: &str) -> Result<(), Failure> {
+/// Set the password of the account `id`, one Jellyfin could hold, which ends every session it has.
+pub(super) async fn worded(jellyfin: &Jellyfin, id: &str, password: &str) -> Result<(), Failure> {
     let body = serde_json::json!({ "NewPw": password }).to_string();
     let response = jellyfin
         .as_admin(Method::Post, &format!("/Users/{id}/Password"), Some(body))

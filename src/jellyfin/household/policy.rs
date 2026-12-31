@@ -1,15 +1,5 @@
-//! What an account may do and watch, changed and seen to stand.
-//!
-//! Jellyfin 10.11 writes an account back whole as it had it in memory once one of its devices
-//! is active again, which undoes a change made at that moment although it was answered as done.
-//! So an account is read back after each change and compared whole with what it was and what
-//! was asked, and the change is written again where it does not stand.
-
-use std::time::Duration;
-
 use super::super::Jellyfin;
-use super::AccountResource;
-use lemonfiber_ports::http::{Method, Response};
+use adapter_kit_jellyfin::standing::Policy;
 use lemonfiber_ports::service::{Allowed, Failure, HoldAside, Unrated};
 
 const EVERY_LIBRARY: &str = "EnableAllFolders";
@@ -32,15 +22,8 @@ const UNRATED_KINDS: [&str; 9] = [
 
 const UNRATED: &str = "BlockUnratedItems";
 
-type Policy = serde_json::Map<String, serde_json::Value>;
-
-/// How often a change is written before it is said not to stand.
-const TRIES: usize = 5;
-
-/// How long is waited before a change is written again.
-const BETWEEN: Duration = Duration::from_millis(200);
-
-const UNSTOOD: &str = "the account does not hold the change it was asked to take, so ask again";
+/// What of an account moves by itself while it is changed: its count of wrong passwords.
+const MOVING: [&str; 1] = [WRONG_SO_FAR];
 
 pub(super) enum Edit<'a> {
     /// What the operator chose it may watch.
@@ -71,12 +54,12 @@ pub(super) async fn rewritten(
     if !crate::shape::an_id(id) {
         return Err(jellyfin.misshapen("an account"));
     }
-    let mut policy = held(jellyfin, id).await?;
+    let mut policy = jellyfin.policy(id).await?;
     let administered = matches!(edit, Edit::Suspend)
         && policy.get(ADMINISTRATOR) == Some(&serde_json::Value::Bool(true));
     if administered {
         policy.insert(ADMINISTRATOR.to_owned(), false.into());
-        if let Some(refusal) = stood(jellyfin, id, &policy).await? {
+        if let Some(refusal) = jellyfin.stood(id, &policy, &MOVING).await? {
             if refusal.status == KEPT {
                 return Err(jellyfin.endpoint().refused(STILL_ADMINISTERS));
             }
@@ -85,7 +68,8 @@ pub(super) async fn rewritten(
     }
     edited(&mut policy, edit);
 
-    let done = stood(jellyfin, id, &policy)
+    let done = jellyfin
+        .stood(id, &policy, &MOVING)
         .await
         .and_then(|refusal| match refusal {
             Some(refusal) => jellyfin.endpoint().expect_success(&refusal),
@@ -99,72 +83,6 @@ pub(super) async fn rewritten(
             why
         }
     })
-}
-
-async fn held(jellyfin: &Jellyfin, id: &str) -> Result<Policy, Failure> {
-    let response = jellyfin
-        .as_admin(Method::Get, &format!("/Users/{id}"), None)
-        .await?;
-    jellyfin
-        .endpoint()
-        .decode(&response, "what the account is allowed could not be read")
-        .map(|held: AccountResource| held.policy)
-}
-
-/// Write `policy` on the account `id` until the account reads so, answering Jellyfin's refusal
-/// where it refuses. One it did not answer, or failed at, may stand all the same, so it is
-/// read back like any other.
-async fn stood(
-    jellyfin: &Jellyfin,
-    id: &str,
-    policy: &Policy,
-) -> Result<Option<Response>, Failure> {
-    let mut last = jellyfin.endpoint().refused(UNSTOOD);
-    for tried in 0..TRIES {
-        if tried > 0 {
-            tokio::time::sleep(BETWEEN).await;
-        }
-        let failed = match written(jellyfin, id, policy).await {
-            Ok(refusal) if (400..500).contains(&refusal.status) => return Ok(Some(refusal)),
-            Ok(response) => jellyfin.endpoint().expect_success(&response).err(),
-            Err(why) => Some(why),
-        };
-        match held(jellyfin, id).await {
-            Ok(now) if stands(&now, policy) => return Ok(None),
-            Ok(_) => last = failed.unwrap_or_else(|| jellyfin.endpoint().refused(UNSTOOD)),
-            Err(why) => return Err(failed.unwrap_or(why)),
-        }
-    }
-    Err(last)
-}
-
-/// Whether `now` holds all of `policy`, but for how many wrong passwords were counted, which
-/// moves with whoever signs in.
-fn stands(now: &Policy, policy: &Policy) -> bool {
-    policy
-        .iter()
-        .filter(|(key, _)| *key != WRONG_SO_FAR)
-        .all(|(key, value)| alike(now.get(key).unwrap_or(&serde_json::Value::Null), value))
-}
-
-/// Whether two values are one to Jellyfin, which writes an id with dashes or without.
-fn alike(one: &serde_json::Value, other: &serde_json::Value) -> bool {
-    use serde_json::Value::{Array, String};
-    match (one, other) {
-        (Array(one), Array(other)) => {
-            one.len() == other.len() && one.iter().zip(other).all(|(one, other)| alike(one, other))
-        }
-        (String(one), String(other)) => one
-            .replace('-', "")
-            .eq_ignore_ascii_case(&other.replace('-', "")),
-        _ => one == other,
-    }
-}
-
-async fn written(jellyfin: &Jellyfin, id: &str, policy: &Policy) -> Result<Response, Failure> {
-    let body = serde_json::Value::Object(policy.clone()).to_string();
-    let path = format!("/Users/{id}/Policy");
-    jellyfin.as_admin(Method::Post, &path, Some(body)).await
 }
 
 fn edited(policy: &mut Policy, edit: &Edit<'_>) {

@@ -88,6 +88,8 @@ struct House {
     opened: usize,
     loses_the_making: bool,
     keeps_the_right: bool,
+    /// Whether somebody signs in to an account as soon as it has its name.
+    visited: bool,
 }
 
 type Shared = Arc<Mutex<House>>;
@@ -102,6 +104,7 @@ fn house(ana: Account) -> Shared {
         opened: 0,
         loses_the_making: false,
         keeps_the_right: false,
+        visited: false,
     }))
 }
 
@@ -164,7 +167,7 @@ impl House {
                     "Date".to_owned(),
                     "Tue, 29 Dec 2026 00:48:15 GMT".to_owned(),
                 )],
-                ..reply(200, "{}")
+                ..reply(200, r#"{"Id":"here"}"#)
             },
             (Method::Get, "/Auth/Providers") => {
                 reply(200, format!(r#"[{{"Name":"Default","Id":"{OWN}"}}]"#))
@@ -205,6 +208,10 @@ impl House {
             (Method::Post, path) if path.ends_with("/Policy") => {
                 self.changes += 1;
                 self.policy(&id, &body)
+            }
+            (Method::Post, path) if path == format!("/Users/{id}") => {
+                self.changes += 1;
+                self.called(&id, &text(&body, "Name"))
             }
             _ => {
                 self.changes += 1;
@@ -265,6 +272,20 @@ impl House {
             .unwrap_or_default();
         if account.off {
             account.sessions.clear();
+        }
+        reply(204, "")
+    }
+
+    fn called(&mut self, id: &str, name: &str) -> Response {
+        if self.accounts.iter().any(|one| one.name == name) {
+            return reply(400, "that name is taken");
+        }
+        if let Some(account) = self.accounts.iter_mut().find(|one| one.id == id) {
+            name.clone_into(&mut account.name);
+            if self.visited {
+                account.used = Some("2026-12-29T00:48:16Z");
+                account.sessions.push("visitor".to_owned());
+            }
         }
         reply(204, "")
     }
@@ -523,24 +544,31 @@ async fn an_account_not_held_is_left_alone_and_no_provider_is_put_back_that_take
     assert_eq!(seen(&house, |house| house.changes), 0);
 }
 
-#[tokio::test]
-async fn an_account_made_with_a_password_holds_it_from_the_call_that_makes_it() {
-    let dir = Scratch::new("jellyfin-invited");
-    let house = house(Account::named(ANA, "ana", &OLD));
-    let client = asking(&house).inviting_beneath(dir.path());
+fn bea(house: &Shared) -> Option<Account> {
+    seen(house, |house| {
+        let bea = "c1d2".repeat(8);
+        house.accounts.iter().find(|one| one.id == bea).cloned()
+    })
+}
 
-    let made = client.invite("bea", Some(NEW.as_str())).await.ok();
+#[tokio::test(start_paused = true)]
+async fn an_account_made_with_a_password_opens_with_that_alone() {
+    for visited in [false, true] {
+        let dir = Scratch::new("jellyfin-invited");
+        let house = house(Account::named(ANA, "ana", &OLD));
+        let client = asking(&house).inviting_beneath(dir.path());
+        seen(&house, |house| house.visited = visited);
 
-    assert!(made.is_some_and(|made| made.name == "bea" && made.claimed));
-    assert_eq!(seen(&house, |house| house.changes), 1);
-    assert!(seen(&house, |house| house.accounts.iter().any(|one| one
-        .name
-        == "bea"
-        && one.opens(&NEW)
-        && !one.opens(&no_password()))));
+        let made = client.invite("bea", Some(NEW.as_str())).await.ok();
 
-    let told = client.invite("ANA", Some(NEW.as_str())).await.err();
-    assert!(told.is_some_and(|why| why.to_string().contains("already")));
+        assert!(made.is_some_and(|made| made.name == "bea" && made.claimed));
+        assert!(bea(&house).is_some_and(|bea| bea.opens(&NEW)
+            && !bea.opens(&no_password())
+            && bea.sessions.is_empty()));
+
+        let told = client.invite("ANA", Some(NEW.as_str())).await.err();
+        assert!(told.is_some_and(|why| why.to_string().contains("already")));
+    }
 }
 
 #[tokio::test]
@@ -554,27 +582,20 @@ async fn an_account_is_given_no_empty_password_and_none_is_made_that_cannot_be_n
 
 #[tokio::test(start_paused = true)]
 async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs() {
-    let noted = |id: &str| {
-        serde_json::json!({
-            "making": {
-                "name": "bea", "before": [OWNER, ANA], "begun": null, "id": id, "left": null,
-            },
-            "kept": [],
-        })
-        .to_string()
-    };
     for used in [false, true] {
         let dir = Scratch::new("jellyfin-put-right");
         let house = house(Account::named(ANA, "ana", &OLD));
-        let bea = "c1d2".repeat(8);
-        seen(&house, |house| {
-            let mut made = Account::named(&bea, "bea", &no_password());
-            made.used = used.then_some("2026-12-01T00:00:00Z");
-            house.accounts.push(made);
-        });
-        assert!(std::fs::write(dir.path().join("inviting.json"), noted(&bea)).is_ok());
-        let heard = Arc::new(lemonfiber_fixtures::heard::Heard::default());
         let client = Arc::new(asking(&house).inviting_beneath(dir.path()));
+        seen(&house, |house| house.cut_after = Some(1));
+        assert!(client.invite("bea", Some(NEW.as_str())).await.is_err());
+        assert!(bea(&house).is_some_and(|bea| bea.name != "bea"));
+        seen(&house, |house| {
+            house.cut_after = None;
+            if let Some(made) = house.accounts.last_mut() {
+                made.used = used.then_some("2026-12-01T00:00:00Z");
+            }
+        });
+        let heard = Arc::new(lemonfiber_fixtures::heard::Heard::default());
 
         let _ = tokio::time::timeout(
             std::time::Duration::from_secs(60),
@@ -582,14 +603,11 @@ async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs
         )
         .await;
 
-        let left = seen(&house, |house| {
-            house.accounts.iter().find(|one| one.id == bea).cloned()
-        });
         if used {
-            assert!(left.is_some_and(|left| left.off));
+            assert!(bea(&house).is_some_and(|left| left.off));
             assert_eq!(heard.said().len(), 1);
         } else {
-            assert_eq!(left, None);
+            assert_eq!(bea(&house), None);
             assert!(heard.said().is_empty());
         }
     }
@@ -599,28 +617,18 @@ async fn an_account_whose_making_was_cut_off_is_put_right_while_the_adapter_runs
         .await;
 }
 
-#[tokio::test]
-async fn an_account_whose_making_was_never_answered_waits_switched_off_for_the_same_invitation() {
+#[tokio::test(start_paused = true)]
+async fn an_account_whose_making_was_never_answered_is_taken_away_and_may_be_made_again() {
     let dir = Scratch::new("jellyfin-unanswered");
     let house = house(Account::named(ANA, "ana", &OLD));
     let client = asking(&house).inviting_beneath(dir.path());
     seen(&house, |house| house.loses_the_making = true);
 
-    let told = client.invite("bea", Some(NEW.as_str())).await.err();
-
-    assert!(told.is_some_and(|why| why.to_string().contains("invited again")));
-    let left = seen(&house, |house| {
-        house.accounts.iter().find(|one| one.name == "bea").cloned()
-    });
-    assert!(left.is_some_and(|bea| bea.off));
+    assert!(client.invite("bea", Some(NEW.as_str())).await.is_err());
+    assert_eq!(bea(&house), None);
 
     seen(&house, |house| house.loses_the_making = false);
-    let taken = client.invite("bea", Some(NEW.as_str())).await.ok();
-
-    assert!(taken.is_some_and(|taken| taken.name == "bea" && taken.claimed));
-    let left = seen(&house, |house| {
-        house.accounts.iter().find(|one| one.name == "bea").cloned()
-    });
-    assert!(left.is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password())));
+    assert!(client.invite("bea", Some(NEW.as_str())).await.is_ok());
+    assert!(bea(&house).is_some_and(|bea| bea.opens(&NEW) && !bea.opens(&no_password())));
     assert_eq!(seen(&house, |house| house.accounts.len()), 3);
 }

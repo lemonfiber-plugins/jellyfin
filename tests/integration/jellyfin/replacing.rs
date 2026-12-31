@@ -5,6 +5,7 @@ use jellyfin_adapter::credential::{Credential, Holding};
 use jellyfin_adapter::jellyfin::Jellyfin;
 use lemonfiber_fixtures::heard::Heard;
 use lemonfiber_fixtures::http::Fake;
+use lemonfiber_fixtures::passwords::another_password;
 use lemonfiber_ports::http::{Request, Response, Unreachable};
 use lemonfiber_ports::service::{Failure, MediaServer as _};
 
@@ -210,7 +211,7 @@ impl Room {
             ));
         }
         if self.shuts && current != password {
-            self.password = "nobody knows".to_owned();
+            self.password = another_password();
         } else if current != password && self.loses > 0 {
             self.loses -= 1;
         } else {
@@ -291,7 +292,7 @@ async fn a_new_password_jellyfin_loses_is_set_again_and_one_it_keeps_losing_is_n
 #[tokio::test]
 async fn nothing_is_changed_where_the_password_in_force_or_the_look_is_refused() {
     let moved = house(Room::default());
-    moved.seen(|room| room.password = "moved".to_owned());
+    moved.seen(|room| room.password = another_password());
     assert!(matches!(
         moved.replaced(&a_word()).await,
         Err(Failure::Unauthorised { .. })
@@ -401,7 +402,7 @@ async fn a_password_that_cannot_be_set_again_is_said() {
 #[tokio::test(start_paused = true)]
 async fn only_the_last_of_two_replacements_is_looked_at_and_holds() {
     let house = house(Room::default());
-    let second = "a second one".to_owned();
+    let second = another_password();
     assert!(house.replaced(&a_word()).await.is_ok());
     assert!(house.passing(30).await.is_empty());
     assert!(house.replaced(&second).await.is_ok());
@@ -419,7 +420,7 @@ async fn only_the_last_of_two_replacements_is_looked_at_and_holds() {
 async fn a_look_leaves_alone_what_lemonfiber_holds_no_more_and_waits_for_an_answer() {
     let moved = house(Room::default());
     assert!(moved.replaced(&a_word()).await.is_ok());
-    moved.held.now("another");
+    moved.held.now(&another_password());
     let asked = moved.fake.requests().len();
     assert!(moved.passing(61).await.is_empty());
     assert_eq!(moved.fake.requests().len(), asked);
