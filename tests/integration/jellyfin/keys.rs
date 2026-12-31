@@ -89,15 +89,7 @@ const ALREADY_HELD: &str = r#"{"Policy":{"EnableAllFolders":true,"EnabledFolders
 
 #[tokio::test]
 async fn a_choice_nobody_made_leaves_the_accounts_own_answer_standing() {
-    let fake = Fake::by_route(vec![
-        (
-            Method::Post,
-            "/Users/AuthenticateByName",
-            Answer::reply(200, SIGNED_IN),
-        ),
-        (Method::Post, "/Policy", Answer::reply(204, "")),
-        (Method::Get, "/Users/", Answer::reply(200, ALREADY_HELD)),
-    ]);
+    let fake = super::changing::changing(ALREADY_HELD, Vec::new());
 
     let only_a_limit = Allowed {
         libraries: None,

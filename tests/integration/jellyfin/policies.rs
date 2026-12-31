@@ -1,8 +1,7 @@
-use lemonfiber_fixtures::http::{Answer, Fake};
-use lemonfiber_ports::http::Method;
-use lemonfiber_ports::service::{Allowed, Household as _, Unrated};
+use lemonfiber_ports::service::{Allowed, Failure, Household as _, Unrated};
 
-use super::{reader, SIGNED_IN};
+use super::changing::{asked, changing, Takes};
+use super::reader;
 
 const ANA: &str = "a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3";
 
@@ -12,22 +11,11 @@ const HELD: &str =
 async fn written(
     edit: impl AsyncFnOnce(&jellyfin_adapter::jellyfin::Jellyfin) -> bool,
 ) -> serde_json::Value {
-    let fake = Fake::by_route(vec![
-        (
-            Method::Post,
-            "/Users/AuthenticateByName",
-            Answer::reply(200, SIGNED_IN),
-        ),
-        (Method::Post, "/Policy", Answer::reply(204, "")),
-        (Method::Get, "/Users/", Answer::reply(200, HELD)),
-    ]);
+    let fake = changing(HELD, Vec::new());
     assert!(edit(&reader(&fake)).await, "the edit was not accepted");
-    fake.requests()
-        .into_iter()
-        .find(|request| request.url.ends_with(&format!("/Users/{ANA}/Policy")))
-        .and_then(|request| request.body)
-        .and_then(|body| serde_json::from_str(&body).ok())
-        .unwrap_or_default()
+    let mut asked = asked(&fake);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    asked.pop().unwrap_or_default()
 }
 
 #[tokio::test]
@@ -40,27 +28,14 @@ async fn suspending_switches_the_account_off_and_keeps_every_other_key() {
     );
 }
 
-/// What suspending an account came to where it reads as `held` at first and as `after` from
-/// then on, and Jellyfin answers each writing of its policy as `writes` says in turn.
+/// What suspending the account `held` came to each of `times`, where Jellyfin does with each
+/// change what `takes` says, and what it was asked each time: to administer, and to be off.
 async fn suspended(
     held: &str,
-    after: &str,
-    writes: Vec<Answer>,
+    takes: Vec<Takes>,
     times: usize,
 ) -> (Vec<Result<(), String>>, Vec<(bool, bool)>) {
-    let fake = Fake::by_route_in_turn(vec![
-        (
-            Method::Post,
-            "/Users/AuthenticateByName",
-            vec![Answer::reply(200, SIGNED_IN)],
-        ),
-        (Method::Post, "/Policy", writes),
-        (
-            Method::Get,
-            "/Users/",
-            vec![Answer::reply(200, held), Answer::reply(200, after)],
-        ),
-    ]);
+    let fake = changing(held, takes);
     let client = reader(&fake);
     let mut came = Vec::new();
     for _ in 0..times {
@@ -72,17 +47,9 @@ async fn suspended(
             .and_then(serde_json::Value::as_bool)
             .unwrap_or_default()
     };
-    let written = fake
-        .requests()
-        .into_iter()
-        .filter(|request| request.url.ends_with("/Policy"))
-        .filter_map(|request| serde_json::from_str(&request.body?).ok())
-        .map(|policy| {
-            (
-                said(&policy, "IsAdministrator"),
-                said(&policy, "IsDisabled"),
-            )
-        })
+    let written = asked(&fake)
+        .iter()
+        .map(|policy| (said(policy, "IsAdministrator"), said(policy, "IsDisabled")))
         .collect();
     (came, written)
 }
@@ -91,69 +58,170 @@ const ADMINISTERS: &str = r#"{"Policy":{"IsAdministrator":true,"IsDisabled":fals
 
 const A_MEMBER: &str = r#"{"Policy":{"IsAdministrator":false,"IsDisabled":false}}"#;
 
-#[tokio::test]
+/// How often a change is written before it is said not to stand.
+const TRIES: usize = 5;
+
+#[tokio::test(start_paused = true)]
 async fn an_administrator_loses_the_role_and_is_then_switched_off() {
-    let taken = || Answer::reply(204, "");
-    let (came, written) = suspended(ADMINISTERS, A_MEMBER, vec![taken()], 1).await;
+    let (came, written) = suspended(ADMINISTERS, Vec::new(), 1).await;
     assert_eq!(came, [Ok(())]);
     assert_eq!(written, [(false, false), (false, true)]);
 
-    let (came, written) = suspended(A_MEMBER, A_MEMBER, vec![taken()], 1).await;
+    let (came, written) = suspended(A_MEMBER, Vec::new(), 1).await;
     assert_eq!(came, [Ok(())]);
     assert_eq!(written, [(false, true)]);
 
-    let broken = Answer::reply(500, "no");
-    let (came, written) = suspended(A_MEMBER, A_MEMBER, vec![broken], 1).await;
+    let broken = vec![Takes::Answers(500); TRIES];
+    let (came, written) = suspended(A_MEMBER, broken, 1).await;
     assert!(
         matches!(came.as_slice(), [Err(why)] if why.contains("HTTP 500")
             && !why.contains("administers")),
         "{came:?}"
     );
-    assert_eq!(written, [(false, true)]);
+    assert_eq!(written, [(false, true); TRIES]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn one_who_lost_the_role_and_is_still_on_is_said_and_finished_when_asked_again() {
-    let refused = || Answer::reply(403, "");
     for failing in [
-        vec![Answer::reply(500, "")],
-        vec![refused(), refused()],
-        vec![Answer::unreached("gone")],
+        vec![Takes::Answers(500); TRIES],
+        vec![Takes::Answers(403); 2],
+        vec![Takes::Silent; TRIES],
+        vec![Takes::Loses; TRIES],
     ] {
+        let demoted: serde_json::Value = serde_json::from_str(A_MEMBER).unwrap_or_default();
+        let demoted = demoted.get("Policy").cloned().unwrap_or_default();
         let mut expected = vec![(false, false)];
         expected.extend(failing.iter().map(|_| (false, true)));
-        expected.push((false, true));
-        let mut writes = vec![Answer::reply(204, "")];
-        writes.extend(failing);
-        writes.push(Answer::reply(204, ""));
-        let (came, written) = suspended(ADMINISTERS, A_MEMBER, writes, 2).await;
+        let mut takes = vec![Takes::PutsBack(demoted)];
+        let refused = failing.len() < TRIES;
+        takes.extend(failing);
+        if !refused {
+            expected.push((false, true));
+        }
+        let (came, written) = suspended(ADMINISTERS, takes, if refused { 3 } else { 2 }).await;
         assert!(
-            matches!(came.as_slice(), [Err(why), Ok(())]
+            matches!(came.first(), Some(Err(why))
                 if why.contains("administers Jellyfin no more and is still switched on")),
             "{came:?}"
         );
+        assert_eq!(came.last(), Some(&Ok(())), "{came:?}");
+        if refused {
+            expected.push((false, true));
+        }
         assert_eq!(written, expected);
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_only_administrator_keeps_the_role_and_is_not_switched_off() {
-    let refused = Answer::reply(403, "There must be at least one user");
-    let (came, written) = suspended(ADMINISTERS, ADMINISTERS, vec![refused], 1).await;
+    let refused = vec![Takes::Answers(403)];
+    let (came, written) = suspended(ADMINISTERS, refused, 1).await;
     assert!(
         matches!(came.as_slice(), [Err(why)] if why.contains("the only account that has it")
             && why.contains("still switched on")),
         "{came:?}"
     );
-    assert_eq!(written, [(false, false), (false, false)]);
+    assert_eq!(written, [(false, false)]);
 
-    let broken = Answer::reply(500, "no");
-    let (came, written) = suspended(ADMINISTERS, ADMINISTERS, vec![broken], 1).await;
+    let broken = vec![Takes::Answers(500); TRIES];
+    let (came, written) = suspended(ADMINISTERS, broken, 1).await;
     assert!(
         matches!(came.as_slice(), [Err(why)] if why.contains("HTTP 500")),
         "{came:?}"
     );
+    assert_eq!(written, [(false, false); TRIES]);
+
+    let (came, written) = suspended(ADMINISTERS, vec![Takes::Answers(400)], 1).await;
+    assert!(
+        matches!(came.as_slice(), [Err(why)] if why.contains("HTTP 400")),
+        "{came:?}"
+    );
     assert_eq!(written, [(false, false)]);
+}
+
+const LIMITED: Allowed = Allowed {
+    libraries: None,
+    age_limit: Some(12),
+    unrated: None,
+};
+
+/// What setting a limit came to where Jellyfin does with each change what `takes` says, and
+/// every policy it was asked to keep.
+async fn limited(takes: Vec<Takes>) -> (Result<(), Failure>, Vec<serde_json::Value>) {
+    let fake = changing(HELD, takes);
+    let came = reader(&fake).allow(ANA, &LIMITED).await;
+    (came, asked(&fake))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_jellyfin_says_it_took_and_does_not_hold_is_written_again() {
+    let (came, asked) = limited(vec![Takes::Loses; TRIES - 1]).await;
+    assert!(came.is_ok(), "{came:?}");
+    assert_eq!(asked.len(), TRIES);
+    let limits = |policy: &serde_json::Value| policy.get("MaxParentalRating") == Some(&12.into());
+    assert!(asked.iter().all(limits), "{asked:?}");
+
+    let (came, asked) = limited(vec![Takes::Loses; TRIES]).await;
+    assert!(
+        matches!(&came, Err(Failure::Refused { detail, .. })
+            if detail.contains("does not hold the change")),
+        "{came:?}"
+    );
+    assert_eq!(asked.len(), TRIES);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_was_changed_before_is_put_right_where_jellyfin_undoes_it_with_a_change() {
+    let undone = serde_json::json!({
+        "EnableAllFolders": true, "IsDisabled": true, "EnableRemoteAccess": true,
+        "MaxParentalRating": 12,
+    });
+    let (came, asked) = limited(vec![Takes::PutsBack(undone)]).await;
+    assert!(came.is_ok(), "{came:?}");
+    let remote: Vec<_> = asked
+        .iter()
+        .map(|policy| policy.get("EnableRemoteAccess").cloned())
+        .collect();
+    assert_eq!(remote, [Some(false.into()), Some(false.into())]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_that_got_no_answer_is_read_back_before_anything_is_said() {
+    let (came, asked) = limited(vec![Takes::KeepsSilent]).await;
+    assert!(came.is_ok(), "{came:?}");
+    assert_eq!(asked.len(), 1);
+
+    let (came, asked) = limited(vec![Takes::Silent; TRIES]).await;
+    assert!(matches!(came, Err(Failure::Unavailable { .. })), "{came:?}");
+    assert_eq!(asked.len(), TRIES);
+
+    let (came, asked) = limited(vec![Takes::GoesDark]).await;
+    assert!(came.is_err(), "{came:?}");
+    assert_eq!(asked.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_library_jellyfin_writes_without_dashes_is_the_one_asked_for() {
+    let chosen = Allowed {
+        libraries: Some(vec!["F137A2DD-21BB-C1B9-9AA5-C0F6BF02A805".to_owned()]),
+        age_limit: None,
+        unrated: None,
+    };
+    let held = |libraries: serde_json::Value| {
+        Takes::PutsBack(serde_json::json!({
+            "EnableAllFolders": false, "IsDisabled": true, "EnableRemoteAccess": false,
+            "EnabledFolders": libraries, "InvalidLoginAttemptCount": 3,
+        }))
+    };
+    for (libraries, writes) in [
+        (serde_json::json!(["f137a2dd21bbc1b99aa5c0f6bf02a805"]), 1),
+        (serde_json::json!([]), 2),
+    ] {
+        let fake = changing(HELD, vec![held(libraries)]);
+        assert!(reader(&fake).allow(ANA, &chosen).await.is_ok());
+        assert_eq!(asked(&fake).len(), writes);
+    }
 }
 
 #[tokio::test]

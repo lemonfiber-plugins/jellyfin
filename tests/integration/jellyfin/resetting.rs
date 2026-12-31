@@ -415,7 +415,7 @@ async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
     assert_eq!(seen(&plain, |house| house.changes), 0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_right_that_could_not_be_asked_for_is_told_as_no_answer() {
     let mut administrator = Account::named(ANA, "ana", &OLD);
     administrator.administers = true;
@@ -423,7 +423,11 @@ async fn a_right_that_could_not_be_asked_for_is_told_as_no_answer() {
     let shared = Arc::clone(&house);
     let fake = Fake::handing(move |request| {
         let is_policy = request.url.ends_with("/Policy");
-        let answered = seen(&shared, |house| house.answer(&request));
+        let answered = if is_policy {
+            reply(503, "")
+        } else {
+            seen(&shared, |house| house.answer(&request))
+        };
         Box::pin(async move {
             if is_policy {
                 Err(lemonfiber_ports::http::Unreachable {
@@ -444,7 +448,7 @@ async fn a_right_that_could_not_be_asked_for_is_told_as_no_answer() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_account_whose_new_password_is_refused_is_switched_off_again() {
     let mut ana_before = Account::named(ANA, "ana", &OLD);
     ana_before.outside_its_hours = true;

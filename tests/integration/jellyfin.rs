@@ -65,6 +65,7 @@ const A_SHELF: &str = r#"{"Items":[
 ]}"#;
 
 mod accounts;
+mod changing;
 mod cors;
 mod declaring;
 mod encrypting;
