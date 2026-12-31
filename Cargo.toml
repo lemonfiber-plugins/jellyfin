@@ -14,12 +14,12 @@ name = "jellyfin-adapter"
 path = "src/main.rs"
 
 [dependencies]
-adapter-kit-jellyfin = { git = "https://github.com/lemonfiber/adapter-kit-jellyfin", rev = "551ea5e9dd00c09c5bb28bd0ee26e8684645dc29" }
+adapter-kit-jellyfin = { git = "https://github.com/lemonfiber/adapter-kit-jellyfin", rev = "c107c1f715d001096c2f7ab59d7ad27ff14d7545" }
 async-trait = "0.1"
-lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f86ae5357380fc03fb8426eaa0d64190551cc74b" }
-lemonfiber-contract = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f86ae5357380fc03fb8426eaa0d64190551cc74b" }
-lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f86ae5357380fc03fb8426eaa0d64190551cc74b" }
-lemonfiber-ports = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f86ae5357380fc03fb8426eaa0d64190551cc74b" }
+lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "199acd080f2647e8dc2a73b25c142113786f104a" }
+lemonfiber-contract = { git = "https://github.com/lemonfiber/lemonfiber", rev = "199acd080f2647e8dc2a73b25c142113786f104a" }
+lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "199acd080f2647e8dc2a73b25c142113786f104a" }
+lemonfiber-ports = { git = "https://github.com/lemonfiber/lemonfiber", rev = "199acd080f2647e8dc2a73b25c142113786f104a" }
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -30,12 +30,12 @@ toml = "1.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
-lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f86ae5357380fc03fb8426eaa0d64190551cc74b", features = ["test-support"] }
+lemonfiber-pinned = { git = "https://github.com/lemonfiber/lemonfiber", rev = "199acd080f2647e8dc2a73b25c142113786f104a", features = ["test-support"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
-lemonfiber-fixtures = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f86ae5357380fc03fb8426eaa0d64190551cc74b" }
-lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f86ae5357380fc03fb8426eaa0d64190551cc74b", features = ["testing"] }
-lemonfiber-plugin = { git = "https://github.com/lemonfiber/lemonfiber", rev = "f86ae5357380fc03fb8426eaa0d64190551cc74b" }
+lemonfiber-fixtures = { git = "https://github.com/lemonfiber/lemonfiber", rev = "199acd080f2647e8dc2a73b25c142113786f104a" }
+lemonfiber-adapter-kit = { git = "https://github.com/lemonfiber/lemonfiber", rev = "199acd080f2647e8dc2a73b25c142113786f104a", features = ["testing"] }
+lemonfiber-plugin = { git = "https://github.com/lemonfiber/lemonfiber", rev = "199acd080f2647e8dc2a73b25c142113786f104a" }
 regex = "1"
 toml = "1.1"
 

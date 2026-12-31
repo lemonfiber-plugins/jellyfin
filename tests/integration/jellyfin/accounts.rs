@@ -2,7 +2,9 @@ use super::{hers, jellyfin, not_hers, reader, HOUSEHOLD, SIGNED_IN, SIGNED_IN_AS
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::Household;
-use lemonfiber_ports::service::{Failure, Locks, PasswordChanged, PasswordsChanged, Signed};
+use lemonfiber_ports::service::{
+    ClosedBy, Failure, Locks, PasswordChanged, PasswordsChanged, Signed,
+};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -235,17 +237,24 @@ async fn a_pair_the_server_knows_answers_with_the_account_it_proved() {
 
 #[tokio::test]
 async fn a_pair_the_server_refuses_is_nobody_rather_than_a_fault() {
-    for refused in [401, 403] {
-        let fake = Fake::in_turn(vec![Answer::reply(refused, r#"{"error":"no"}"#)]);
+    let fake = Fake::in_turn(vec![Answer::reply(401, r#"{"error":"no"}"#)]);
+    let said = jellyfin(&fake)
+        .whoever("ana", &not_hers(), "this-browser")
+        .await;
+    assert!(matches!(said, Ok(None)), "{said:?}");
+}
 
-        let said = jellyfin(&fake)
-            .whoever("ana", &not_hers(), "this-browser")
-            .await;
-        assert!(
-            matches!(said, Ok(None)),
-            "a refusal at {refused} was read as something other than nobody"
-        );
-    }
+#[tokio::test]
+async fn an_account_nobody_gets_in_to_is_closed_and_said_what_opens_it() {
+    let fake = Fake::in_turn(vec![Answer::reply(403, "Error processing request.")]);
+    let said = jellyfin(&fake)
+        .whoever("ana", &hers(), "this-browser")
+        .await;
+    assert!(
+        matches!(&said, Err(Failure::Closed { closed, .. })
+            if closed.by == ClosedBy::NotTold && closed.opens.contains("Disable this user")),
+        "{said:?}"
+    );
 }
 
 #[tokio::test]

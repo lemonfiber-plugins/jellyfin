@@ -7,6 +7,7 @@ use std::time::Duration;
 use adapter_kit_jellyfin::client::{Dialect, Server};
 use lemonfiber_adapter_kit::signing::{CountedBy, Limits};
 use lemonfiber_ports::http::Http;
+use lemonfiber_ports::service::ClosedBy;
 
 use crate::credential::Holding;
 
@@ -79,6 +80,17 @@ impl Dialect for Speaking {
     fn answering(body: &str) -> bool {
         serde_json::from_str::<serde_json::Value>(body)
             .is_ok_and(|info| info.get(STARTED).is_some_and(serde_json::Value::is_boolean))
+    }
+
+    /// Jellyfin answers an account it locked and one somebody switched off alike.
+    fn closed_by(_said: &str) -> ClosedBy {
+        ClosedBy::NotTold
+    }
+
+    fn opens(_by: ClosedBy) -> &'static str {
+        "An administrator switches the account on in Jellyfin: Dashboard, Users, the account, \
+         \"Disable this user\" off. Waiting does not open it. If no other administrator can sign \
+         in, it cannot be done through Jellyfin."
     }
 }
 

@@ -41,6 +41,9 @@ pub(super) enum Edit<'a> {
     /// Locked after so many wrong passwords counted from none, where it is neither locked
     /// after a number already nor held closed.
     LockAfter(u32),
+    /// Never locked for wrong passwords, and those counted forgotten, where it still
+    /// administers the server.
+    NeverLock,
     /// What a hold set aside put back, its wrong passwords forgotten.
     Unhold(&'a HoldAside),
 }
@@ -112,6 +115,12 @@ fn edited(policy: &mut Policy, edit: &Edit<'_>) {
                 .is_some_and(|named| named.eq_ignore_ascii_case(super::opening::CLOSED_PROVIDER));
             if is_never && !is_closed {
                 policy.insert(WRONG_BEFORE_LOCKOUT.to_owned(), (*wrong).into());
+                policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
+            }
+        }
+        Edit::NeverLock => {
+            if policy.get(ADMINISTRATOR) == Some(&true.into()) {
+                policy.insert(WRONG_BEFORE_LOCKOUT.to_owned(), super::NEVER_LOCKED.into());
                 policy.insert(WRONG_SO_FAR.to_owned(), 0.into());
             }
         }

@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/f86ae5357380fc03fb8426eaa0d64190551cc74b/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/199acd080f2647e8dc2a73b25c142113786f104a/contract/plugin-manifest.schema.json
 # Jellyfin, as a first-party lemonfiber plugin (ADR-0041, ADR-0042).
 #
 # Contract: https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/plugin-manifest.md
@@ -64,7 +64,7 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's media.serve and identity.source contracts by calling Jellyfin, beside it, with the key lemonfiber minted for it."
 config_path = "/config"
 listens     = 8080
-speaks      = ["media.serve@1.10", "identity.source@1.4"]
+speaks      = ["media.serve@1.10", "identity.source@1.5"]
 fronts      = "jellyfin"
 provides    = ["media.serve", "identity.source"]
 metrics     = { port = 8080, path = "/metrics", series = ["lemonfiber_jellyfin_streams", "lemonfiber_jellyfin_library_items"] }
@@ -117,6 +117,7 @@ operations = [
   "invite",
   "libraries",
   "lock_after",
+  "never_lock",
   "opens_without_password",
   "passwords_changed",
   "ratings",

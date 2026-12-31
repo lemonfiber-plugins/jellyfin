@@ -28,7 +28,7 @@ include!(concat!(env!("OUT_DIR"), "/fronted.rs"));
 const MEDIA_SERVE_MINOR: u32 = 10;
 
 /// The minor of `identity.source` this adapter knows every operation and field up to.
-const IDENTITY_SOURCE_MINOR: u32 = 4;
+const IDENTITY_SOURCE_MINOR: u32 = 5;
 
 /// Each contract this adapter speaks, without the operations it refuses whatever is asked.
 const SPEAKS: &[Spoken] = &[

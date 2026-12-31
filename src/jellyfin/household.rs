@@ -5,9 +5,9 @@ mod shelf;
 
 use async_trait::async_trait;
 
-use super::{item_type, Jellyfin, Speaking};
+use super::{item_type, Family, Jellyfin, Speaking};
 use crate::shape::{a_device, a_key, an_id};
-use adapter_kit_jellyfin::client::{Dialect, SIGN_IN};
+use adapter_kit_jellyfin::client::{Dialect, SHUT, SIGN_IN};
 use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
@@ -281,6 +281,10 @@ impl Household for Jellyfin {
 
     async fn lock_after(&self, id: &str, wrong: u32) -> Result<(), Failure> {
         resetting::lock_after(self, id, wrong).await
+    }
+
+    async fn never_lock(&self, id: &str) -> Result<(), Failure> {
+        resetting::never_lock(self, id).await
     }
 
     async fn unhold(&self, id: &str, aside: &HoldAside) -> Result<(), Failure> {
@@ -588,7 +592,10 @@ async fn whoever(
     ));
     let response = jellyfin.endpoint().send(&request).await?;
 
-    if REFUSED.contains(&response.status) {
+    if response.status == SHUT {
+        return Err(Family::shut(&response.body));
+    }
+    if response.status == WRONG {
         return Ok(None);
     }
 
@@ -603,7 +610,8 @@ async fn whoever(
     .filter(|signed| !signed.id.is_empty() && a_key(&signed.token)))
 }
 
-const REFUSED: [u16; 2] = [401, 403];
+/// What Jellyfin answers a wrong password.
+const WRONG: u16 = 401;
 
 #[derive(serde::Deserialize)]
 struct SignedIn {

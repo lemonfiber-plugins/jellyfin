@@ -7,7 +7,7 @@ use lemonfiber_fixtures::scratch::Scratch;
 use lemonfiber_ports::http::{Method, Request, Response};
 use lemonfiber_ports::service::{Failure, HoldAside, Household as _};
 
-use super::{administrator, reader};
+use super::{administrator, reader, SIGNED_IN};
 
 const ANA: &str = "a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3";
 
@@ -638,6 +638,78 @@ async fn a_number_set_between_the_reading_and_the_write_stays() {
     assert_eq!((ana(&house).allowed, ana(&house).wrong), (9, 3));
 }
 
+/// An administrator with a limit of wrong passwords.
+fn limited() -> Account {
+    let mut limited = Account::named(ANA, "ana", &OLD);
+    limited.administers = true;
+    limited.allowed = 5;
+    limited.wrong = 3;
+    limited
+}
+
+#[tokio::test]
+async fn an_administrator_with_a_limit_is_never_locked_any_more_and_one_without_is_left() {
+    let house = house(limited());
+    for _ in 0..2 {
+        assert!(asking(&house).never_lock(ANA).await.is_ok());
+        let ana = ana(&house);
+        assert_eq!((ana.allowed, ana.wrong, ana.administers), (-1, 0, true));
+        assert_eq!(seen(&house, |house| house.changes), 1);
+    }
+}
+
+#[tokio::test]
+async fn only_an_administrator_whose_limit_reads_loses_it() {
+    let mut member = limited();
+    member.administers = false;
+    let mut closed = limited();
+    REFUSING.clone_into(&mut closed.provider);
+    for (account, why) in [(member, "does not administer"), (closed, "held closed")] {
+        let house = house(account.clone());
+        let told = asking(&house).never_lock(ANA).await;
+        assert!(
+            told.as_ref()
+                .is_err_and(|refused| format!("{refused:?}").contains(why)),
+            "{told:?}"
+        );
+        assert_eq!(ana(&house), account);
+        assert_eq!(seen(&house, |house| house.changes), 0);
+    }
+    let unnumbered = format!(r#"{{"Id":"{ANA}","Policy":{{"IsAdministrator":true}}}}"#);
+    let fake = Fake::by_path(vec![
+        (
+            "/System/Info/Public",
+            Answer::reply(200, r#"{"Version":"12.4.0"}"#),
+        ),
+        ("/Users/AuthenticateByName", Answer::reply(200, SIGNED_IN)),
+        (ANA, Answer::reply(200, unnumbered)),
+    ]);
+    assert!(detail(reader(&fake).never_lock(ANA).await).contains("does not read"));
+}
+
+/// Somebody takes the role from the account between the reading and the write.
+#[tokio::test]
+async fn an_account_that_lost_the_role_meanwhile_keeps_its_limit() {
+    let house = house(limited());
+    let shared = Arc::clone(&house);
+    let reads = Mutex::new(0);
+    let fake = Fake::handing(move |request| {
+        let is_read = request.method == Method::Get && request.url.ends_with(ANA);
+        let mut reads = reads.lock().unwrap_or_else(PoisonError::into_inner);
+        *reads += usize::from(is_read);
+        let is_second = is_read && *reads == 2;
+        let answered = seen(&shared, |house| {
+            for account in &mut house.accounts {
+                account.administers &= !(is_second && account.id == ANA);
+            }
+            house.answer(&request)
+        });
+        Box::pin(async move { Ok(answered) })
+    });
+    assert!(reader(&fake).never_lock(ANA).await.is_ok());
+    assert_eq!((ana(&house).allowed, ana(&house).wrong), (5, 3));
+}
+
 #[tokio::test]
 async fn a_release_that_keeps_no_lock_is_not_given_a_number() {
     for release in ["10.11.11", "10.10.7"] {
@@ -647,7 +719,11 @@ async fn a_release_that_keeps_no_lock_is_not_given_a_number() {
             reader(&fake).lock_after(ANA, 5).await,
             Err(Failure::Unsupported { .. })
         ));
-        assert_eq!(fake.requests().len(), 1);
+        assert!(matches!(
+            reader(&fake).never_lock(ANA).await,
+            Err(Failure::Unsupported { .. })
+        ));
+        assert_eq!(fake.requests().len(), 2);
     }
 }
 

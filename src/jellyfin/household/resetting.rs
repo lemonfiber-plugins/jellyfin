@@ -5,13 +5,14 @@
 //! write. It stays off until its new password stands, so an account cut off at any step is
 //! off or opens with that password alone, and the same reset again finishes it.
 
+use lemonfiber_adapter_kit::guarding::own;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Failure, HoldAside, Locks};
 
 use super::opening::CLOSED_PROVIDER;
 use super::policy::{self, Edit};
 use super::{whoever, PolicyResource, UserResource};
-use crate::jellyfin::{Family, Jellyfin};
+use crate::jellyfin::{Family, Jellyfin, SERVICE};
 use crate::shape::an_id;
 
 /// The device a new password is proved from.
@@ -32,6 +33,9 @@ const NOT_PROVEN: &str = "Jellyfin refused the new password at a sign-in, as it 
 
 const STILL_ON: &str = "Jellyfin refused the new password at a sign-in, and the account could \
      not be switched off again";
+
+const NOT_AN_ADMINISTRATOR: &str =
+    "the account does not administer Jellyfin, so its limit of wrong passwords stays";
 
 const NO_NUMBER: &str = "an account is locked after one wrong password at the least";
 
@@ -122,7 +126,10 @@ async fn proved(
     account: &UserResource,
     password: &str,
 ) -> Result<(), Failure> {
-    let signed = whoever(jellyfin, &account.name, password, PROVING_DEVICE).await?;
+    let signed = match whoever(jellyfin, &account.name, password, PROVING_DEVICE).await {
+        Err(Failure::Closed { .. }) => None,
+        signed => signed?,
+    };
     let Some(signed) = signed.filter(|signed| signed.id == account.id) else {
         let off = policy::rewritten(jellyfin, &account.id, &Edit::Suspend).await;
         let said = if off.is_ok() { NOT_PROVEN } else { STILL_ON };
@@ -158,6 +165,31 @@ pub(super) async fn lock_after(jellyfin: &Jellyfin, id: &str, wrong: u32) -> Res
     }
     jellyfin.untried(id)?;
     policy::rewritten(jellyfin, id, &Edit::LockAfter(wrong)).await
+}
+
+/// Have Jellyfin never lock the account `id`, which administers it, whatever is counted.
+pub(super) async fn never_lock(jellyfin: &Jellyfin, id: &str) -> Result<(), Failure> {
+    let release = super::release(jellyfin).await?;
+    if release.locking() != super::Locking::Keeps {
+        return Err(Family::unsupported(KEEPS_NO_LOCK));
+    }
+    let policy = held(jellyfin, id).await?.policy.unwrap_or_default();
+    if !policy.administrator {
+        return Err(Failure::Disallowed {
+            service: SERVICE.to_owned(),
+            detail: own(NOT_AN_ADMINISTRATOR),
+        });
+    }
+    if policy.closed() {
+        return Err(jellyfin.endpoint().refused_itself(HELD_CLOSED));
+    }
+    match policy.wrong_allowed {
+        Some(super::NEVER_LOCKED) => return Ok(()),
+        Some(_) => {}
+        None => return Err(jellyfin.endpoint().refused_itself(NO_NUMBER_READ)),
+    }
+    jellyfin.untried(id)?;
+    policy::rewritten(jellyfin, id, &Edit::NeverLock).await
 }
 
 #[derive(serde::Deserialize)]
