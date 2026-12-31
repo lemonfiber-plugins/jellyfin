@@ -1,0 +1,66 @@
+name: probe-whole
+on:
+  push:
+    branches: ["probe/whole-*"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  whole:
+    name: ${{ matrix.server }}, ${{ matrix.adapter }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"server": "10.11.11", "image": "docker.io/jellyfin/jellyfin@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db", "adapter": "461a8afb05c9123356ddbe455b8e8da2f891c912"}, {"server": "12.4", "image": "docker.io/jellyfin/jellyfin@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771", "adapter": "9343467c4e4f1b9fd7477b01a1872ad20a87d342"}]
+    env:
+      CORE: b95d73da3a2d4493d5ded3f140de61a14c48ff81
+      CATALOGUE: 52f94e1020730838286ae28811bf56d6e0098b68
+      DECLINE: 0afe6e30639efb4100fde31e05d859dd86891cc7
+      ADAPTER: ${{ matrix.adapter }}
+      SERVED: ${{ matrix.image }}
+      RELEASE: ${{ matrix.server }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - name: The core, the catalogue, the decline service and the adapter
+        run: |
+          set -euo pipefail
+          taken() { git init -q "$2"; git -C "$2" fetch -q --depth 1 "https://github.com/$1" "$3"; git -C "$2" checkout -q FETCH_HEAD; }
+          taken lemonfiber/lemonfiber core "$CORE"
+          rm -rf core/assets/plugins; taken lemonfiber/lemonfiber-plugins core/assets/plugins "$CATALOGUE"
+          taken lemonfiber/lemonfiber-decline decline "$DECLINE"
+          taken lemonfiber-plugins/jellyfin adapter "$ADAPTER"
+          docker run -d --name registry -p 127.0.0.1:5000:5000 docker.io/library/registry:2 >/dev/null
+          (cd core && cargo build --locked -p lemonfiber && cp target/debug/lemonfiber /tmp/recorder)
+      - name: Both plugins at images built here, recorded again from them
+        run: |
+          set -euo pipefail
+          built() { docker build -q -t "127.0.0.1:5000/$1:here" "$2" >/dev/null; docker push -q "127.0.0.1:5000/$1:here" >/dev/null; docker inspect --format '{{index .RepoDigests 0}}' "127.0.0.1:5000/$1:here"; }
+          python3 probe/probe/repin.py adapter jellyfin "$SERVED" "$RELEASE"
+          decline="$(built decline decline)"; adapter="$(built adapter adapter)"
+          python3 probe/probe/repin.py decline decline "$decline" here
+          python3 probe/probe/repin.py adapter jellyfin-adapter "$adapter" here
+          python3 -I - <<'PY' | sort -u | while read -r one; do docker pull -q "$one"; done
+          import tomllib
+          for at in ("decline", "adapter"):
+              for one in tomllib.load(open(f"{at}/plugin.toml", "rb"))["service"]:
+                  print(one["image"] + "@" + one["digest"])
+          PY
+          for one in decline adapter; do /tmp/recorder plugin record "$one" || { python3 probe/probe/noted.py "$one"; /tmp/recorder plugin record "$one"; }; git -C "$one" diff --stat; done
+          cd core
+          python3 ../probe/probe/localize.py "decline=../decline" "jellyfin=../adapter"
+          cargo build --locked -p lemonfiber
+      - name: The whole act
+        run: python3 -u probe/probe/whole.py "$PWD/core/target/debug/lemonfiber" "${{ matrix.server }} with the adapter of $ADAPTER" 2
+      - name: What the services said
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'
+          for one in decline jellyfin-adapter jellyfin; do echo "== $one"; docker logs --tail 40 "lemonfiber-$one-1" 2>&1 | cut -c1-300 || true; done
