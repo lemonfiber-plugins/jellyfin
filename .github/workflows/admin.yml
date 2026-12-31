@@ -1,0 +1,32 @@
+name: probe-hang
+on:
+  push:
+    branches: ["probe/hang-*"]
+permissions:
+  contents: read
+jobs:
+  admin:
+    name: one administrator at a time, with and without the first step
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - name: The adapter, and the same one without its first step
+        run: |
+          set -euo pipefail
+          cargo build --locked; cp target/debug/jellyfin-adapter /tmp/with
+          grep -c '^const ENDINGS: usize = 3;' src/jellyfin/replacing.rs
+          sed -i 's/^const ENDINGS: usize = 3;/const ENDINGS: usize = 0;/' src/jellyfin/replacing.rs
+          git diff --stat; cargo build --locked; cp target/debug/jellyfin-adapter /tmp/without
+          if cmp -s /tmp/with /tmp/without; then echo 'the two are one'; exit 1; fi
+          mkdir -p /tmp/tool /tmp/diag /tmp/out; sudo chmod 1777 /tmp/diag
+          docker run --rm -v /tmp/tool:/tool mcr.microsoft.com/dotnet/sdk:9.0 dotnet tool install --tool-path /tool dotnet-stack
+      - run: python3 -u probe/hang.py /tmp/with /tmp/without
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: threads
+          path: /tmp/out
