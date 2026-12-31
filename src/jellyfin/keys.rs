@@ -3,7 +3,7 @@ use serde::Deserialize;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{Astray, Dated, Failure};
 
-use super::{Family, Jellyfin, Speaking, AUTHORIZATION_HEADER};
+use super::{Jellyfin, Speaking, AUTHORIZATION_HEADER};
 use crate::shape::a_key;
 use adapter_kit_jellyfin::client::Dialect;
 use lemonfiber_adapter_kit::endpoint::form_encoded;
@@ -27,15 +27,6 @@ pub(super) async fn dated(jellyfin: &Jellyfin, app: &str) -> Result<Vec<Dated>, 
             last_used: key.last_used,
         })
         .collect())
-}
-
-/// Why Jellyfin answers no account or listing of an outside service: it holds its accounts
-/// itself.
-const HELD_ITSELF: &str = "Jellyfin holds its own accounts, so no outside service lists it";
-
-/// Jellyfin's answer to an ask of the outside service that holds its accounts: none does.
-pub(super) fn held_itself() -> Failure {
-    Family::unsupported(HELD_ITSELF)
 }
 
 pub(super) async fn astray(jellyfin: &Jellyfin, app: &str) -> Result<Vec<Astray>, Failure> {

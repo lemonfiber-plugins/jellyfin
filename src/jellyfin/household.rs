@@ -5,12 +5,14 @@ mod shelf;
 
 use async_trait::async_trait;
 
-use super::{item_type, Family, Jellyfin, Speaking};
+use super::{item_type, Jellyfin, Speaking};
 use crate::shape::{a_device, a_key, an_id};
 use adapter_kit_jellyfin::client::{Dialect, SIGN_IN};
 use adapter_kit_jellyfin::inviting::Making;
 use adapter_kit_jellyfin::log::{self, Since};
 use adapter_kit_jellyfin::playing::{self, SESSIONS};
+use lemonfiber_contract::capabilities::identity::source;
+use lemonfiber_contract::Reasoned;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::media::Kind;
 use lemonfiber_ports::service::{
@@ -24,6 +26,18 @@ use lemonfiber_ports::Instant;
 /// itself.
 const OWN_ACCOUNTS: &str =
     "Jellyfin holds its accounts itself, so no outside service issues a code to sign in by";
+
+/// Each operation of `identity.source` this adapter refuses whatever is asked.
+pub(crate) const WITHHELD: &[Reasoned] = &[
+    Reasoned {
+        operation: source::sign_in_by_code::OPERATION,
+        why: OWN_ACCOUNTS,
+    },
+    Reasoned {
+        operation: source::signed_by_code::OPERATION,
+        why: OWN_ACCOUNTS,
+    },
+];
 
 const METADATA_COUNTRY: &str = "MetadataCountryCode";
 
@@ -237,11 +251,11 @@ impl Household for Jellyfin {
     }
 
     async fn sign_in_by_code(&self, _device: &str) -> Result<SignInCode, Failure> {
-        Err(Family::unsupported(OWN_ACCOUNTS))
+        Err(Failure::withheld())
     }
 
     async fn signed_by_code(&self, _id: &str) -> Result<Option<Signed>, Failure> {
-        Err(Family::unsupported(OWN_ACCOUNTS))
+        Err(Failure::withheld())
     }
 
     async fn invite(&self, name: &str, password: Option<&str>) -> Result<Member, Failure> {

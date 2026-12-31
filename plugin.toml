@@ -64,11 +64,74 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's media.serve and identity.source contracts by calling Jellyfin, beside it, with the key lemonfiber minted for it."
 config_path = "/config"
 listens     = 8080
-speaks      = ["media.serve@1.9", "identity.source@1.4"]
+speaks      = ["media.serve@1.10", "identity.source@1.4"]
 fronts      = "jellyfin"
 provides    = ["media.serve", "identity.source"]
 metrics     = { port = 8080, path = "/metrics", series = ["lemonfiber_jellyfin_streams", "lemonfiber_jellyfin_library_items"] }
 media_types = ["movies", "tv"]
+
+[service.offers."media.serve@1"]
+operations = [
+  "allow_only",
+  "allow_origins",
+  "allowed_origins",
+  "answers_to",
+  "approve_code",
+  "astray",
+  "channels",
+  "dated",
+  "declared",
+  "events",
+  "filed_as",
+  "furnish",
+  "guide",
+  "has_item",
+  "holdings",
+  "known_proxies",
+  "mint",
+  "part_way",
+  "picture",
+  "playing",
+  "progressed",
+  "refresh",
+  "rescan",
+  "restart",
+  "revoke",
+  "series_held",
+  "serve_tls",
+  "sign_out",
+  "signed_in",
+  "title",
+  "trust_only",
+  "tune",
+  "untune",
+]
+
+[service.offers."identity.source@1"]
+operations = [
+  "allow",
+  "claimable",
+  "country",
+  "create_admin",
+  "household",
+  "invite",
+  "libraries",
+  "lock_after",
+  "opens_without_password",
+  "passwords_changed",
+  "ratings",
+  "replace_admin_password",
+  "reset",
+  "sessions",
+  "signs_devices_in",
+  "standing",
+  "startup_completed",
+  "suspend",
+  "unhold",
+  "when_invited",
+  "whoever",
+  "withdraw",
+]
 
 [[proof]]
 id      = "jellyfin.identifies"

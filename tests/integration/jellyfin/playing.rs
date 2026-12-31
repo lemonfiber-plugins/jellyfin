@@ -115,11 +115,11 @@ async fn its_sessions_and_plays_are_answered_unsupported_and_jellyfin_is_not_ask
     let jellyfin = reader(&fake);
     assert!(matches!(
         jellyfin.sessions().await,
-        Err(Failure::Unsupported { detail, .. }) if detail.contains("reports no sessions or plays")
+        Err(Failure::Unsupported { .. })
     ));
     assert!(matches!(
         jellyfin.played(Instant::EPOCH, 5).await,
-        Err(Failure::Unsupported { detail, .. }) if detail.contains("reports no sessions or plays")
+        Err(Failure::Unsupported { .. })
     ));
     assert!(fake.requests().is_empty());
 }

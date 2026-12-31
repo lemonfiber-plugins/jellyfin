@@ -1,14 +1,27 @@
 use async_trait::async_trait;
 
-use super::{cors, keys, proxies, Family, Jellyfin};
+use super::{cors, keys, proxies, Jellyfin};
+use lemonfiber_contract::capabilities::media::serve;
+use lemonfiber_contract::Reasoned;
 use lemonfiber_ports::instant::Instant;
 use lemonfiber_ports::service::{
     Allowing, AppKeys, Astray, Dated, Failure, Fronted, OutsideAccount, OutsideServer, Played,
     Reporting, Streaming,
 };
 
-const NO_REPORTING: &str =
-    "This adapter reports no sessions or plays of Jellyfin, and declares no media.serve minor holding them";
+const HELD_ITSELF: &str = "Jellyfin holds its own accounts, so no outside service lists it";
+
+/// Each operation of `media.serve` this adapter refuses whatever is asked.
+pub(crate) const WITHHELD: &[Reasoned] = &[
+    Reasoned {
+        operation: serve::account::OPERATION,
+        why: HELD_ITSELF,
+    },
+    Reasoned {
+        operation: serve::listed_as::OPERATION,
+        why: HELD_ITSELF,
+    },
+];
 
 #[async_trait]
 impl Fronted for Jellyfin {
@@ -67,21 +80,21 @@ impl AppKeys for Jellyfin {
     }
 
     async fn account(&self, _app: &str) -> Result<OutsideAccount, Failure> {
-        Err(keys::held_itself())
+        Err(Failure::withheld())
     }
 
     async fn listed_as(&self) -> Result<OutsideServer, Failure> {
-        Err(keys::held_itself())
+        Err(Failure::withheld())
     }
 }
 
 #[async_trait]
 impl Reporting for Jellyfin {
     async fn sessions(&self) -> Result<Vec<Streaming>, Failure> {
-        Err(Family::unsupported(NO_REPORTING))
+        Err(Failure::withheld())
     }
 
     async fn played(&self, _since: Instant, _most: u32) -> Result<Option<Vec<Played>>, Failure> {
-        Err(Family::unsupported(NO_REPORTING))
+        Err(Failure::withheld())
     }
 }

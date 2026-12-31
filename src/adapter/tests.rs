@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
+use lemonfiber_adapter_kit::testing::unborne;
 use lemonfiber_contract::adapter::{about_path, ready_path, About};
 use lemonfiber_fixtures::http::Answer;
 use lemonfiber_fixtures::http::Fake;
@@ -62,7 +63,7 @@ async fn answered_by(
 #[test]
 fn it_speaks_both_contracts_and_names_the_release_its_recordings_were_taken_from() {
     let said = about();
-    assert_eq!(said.speaks, ["media.serve@1.9", "identity.source@1.4"]);
+    assert_eq!(said.speaks, ["media.serve@1.10", "identity.source@1.4"]);
     assert_eq!(said.upstream, UPSTREAM);
     assert_eq!(
         said.releases
@@ -71,6 +72,12 @@ fn it_speaks_both_contracts_and_names_the_release_its_recordings_were_taken_from
             .collect::<Vec<_>>(),
         [(RELEASE, DIGEST)]
     );
+}
+
+#[tokio::test]
+async fn it_answers_every_operation_it_says_it_offers_and_no_other() {
+    let adapter = kit(a_key(), jellyfin(&Fake::silent()));
+    assert_eq!(unborne(&adapter, &[]).await, Vec::<String>::new());
 }
 
 #[tokio::test]

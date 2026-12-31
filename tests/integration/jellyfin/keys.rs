@@ -226,7 +226,7 @@ async fn no_outside_service_holds_its_accounts_so_none_is_asked() {
         jellyfin.listed_as().await.err(),
     ] {
         assert!(
-            matches!(answered, Some(Failure::Unsupported { ref detail, .. }) if detail.contains("holds its own accounts")),
+            matches!(answered, Some(Failure::Unsupported { .. })),
             "{answered:?}"
         );
     }
