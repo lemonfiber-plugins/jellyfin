@@ -39,11 +39,13 @@ async fn serve(settings: &Settings) -> Result<(), String> {
         Arc::new(Upstream::in_directory(&settings.configuration)),
     )
     .trying_beneath(&settings.configuration)
-    .inviting_beneath(&settings.configuration);
+    .inviting_beneath(&settings.configuration)
+    .resetting_beneath(&settings.configuration);
     let jellyfin = Arc::new(jellyfin);
     tokio::spawn(Arc::clone(&jellyfin).settling());
     tokio::spawn(Arc::clone(&jellyfin).putting_right(Arc::new(Logged)));
     tokio::spawn(Arc::clone(&jellyfin).looking_again(Arc::new(Logged)));
+    tokio::spawn(Arc::clone(&jellyfin).giving_back(Arc::new(Logged)));
     let listener = tokio::net::TcpListener::bind(&settings.listen)
         .await
         .map_err(|why| format!("{} could not be listened on: {why}", settings.listen))?;

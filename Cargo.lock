@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "adapter-kit-jellyfin"
 version = "0.19.2"
-source = "git+https://github.com/lemonfiber/adapter-kit-jellyfin?rev=1bb54129030642c9b01b857d044a1db634a7be40#1bb54129030642c9b01b857d044a1db634a7be40"
+source = "git+https://github.com/lemonfiber/adapter-kit-jellyfin?rev=e18fbda0bfce26fb917e5fff8c7f37ff0c0e7239#e18fbda0bfce26fb917e5fff8c7f37ff0c0e7239"
 dependencies = [
  "async-trait",
  "lemonfiber-adapter-kit",

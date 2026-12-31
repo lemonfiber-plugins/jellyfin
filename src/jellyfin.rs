@@ -82,6 +82,7 @@ pub struct Jellyfin {
     tried: Option<adapter_kit_jellyfin::opening::Notes>,
     inviting: Option<adapter_kit_jellyfin::inviting::Inviting>,
     replacing: replacing::Replacing,
+    rights: Option<adapter_kit_jellyfin::rights::Rights>,
 }
 
 impl std::ops::Deref for Jellyfin {
@@ -104,6 +105,7 @@ impl Jellyfin {
             tried: None,
             inviting: None,
             replacing: replacing::Replacing::default(),
+            rights: None,
         }
     }
 
@@ -127,6 +129,29 @@ impl Jellyfin {
     ) {
         if let Some(inviting) = &self.inviting {
             inviting.put_right(self.as_ref(), narrator.as_ref()).await;
+        }
+    }
+
+    /// The same, noting beneath `configuration` each administrator it resets until the right
+    /// is given back.
+    #[must_use]
+    pub fn resetting_beneath(self, configuration: &std::path::Path) -> Self {
+        Self {
+            rights: Some(adapter_kit_jellyfin::rights::Rights::in_directory(
+                configuration,
+            )),
+            ..self
+        }
+    }
+
+    /// Put a reset of an administrator that was cut off right, for as long as this runs,
+    /// saying through `narrator` what waits for it to be run again.
+    pub async fn giving_back(
+        self: Arc<Self>,
+        narrator: Arc<dyn lemonfiber_ports::narration::Narrator>,
+    ) {
+        if let Some(rights) = &self.rights {
+            rights.put_right(&self.server, narrator.as_ref()).await;
         }
     }
 

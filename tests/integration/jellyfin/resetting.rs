@@ -310,6 +310,11 @@ fn asking(house: &Shared) -> Jellyfin {
     reader(&fake)
 }
 
+/// The same, with the notes of its adapter in `dir`.
+fn noting(house: &Shared, dir: &Scratch) -> Jellyfin {
+    asking(house).resetting_beneath(dir.path())
+}
+
 fn detail(outcome: Result<(), Failure>) -> String {
     match outcome {
         Err(Failure::Refused { detail, .. }) => detail,
@@ -358,12 +363,13 @@ fn met() -> Vec<(&'static str, Account, bool)> {
     ]
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_reset_leaves_the_new_password_alone_and_ends_every_session() {
     for (what, ana_before, owed) in met() {
         let house = house(ana_before);
+        let dir = Scratch::new("jellyfin-reset");
         assert!(
-            asking(&house).reset(ANA, &NEW, owed).await.is_ok(),
+            noting(&house, &dir).reset(ANA, &NEW, owed).await.is_ok(),
             "{what}"
         );
         let after = ana(&house);
@@ -376,13 +382,14 @@ async fn a_reset_leaves_the_new_password_alone_and_ends_every_session() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_reset_cut_off_at_any_change_opens_to_no_empty_password_and_is_finished_by_the_same() {
     for (what, before, owed) in met() {
-        for cut in 0..5 {
+        for cut in 0..7 {
+            let dir = Scratch::new("jellyfin-cut-off");
             let house = house(before.clone());
             seen(&house, |house| house.cut_after = Some(cut));
-            let _ = asking(&house).reset(ANA, &NEW, owed).await;
+            let _ = noting(&house, &dir).reset(ANA, &NEW, owed).await;
             let left = ana(&house);
             let is_untouched = left.password == before.password
                 && left.off == before.off
@@ -393,7 +400,7 @@ async fn a_reset_cut_off_at_any_change_opens_to_no_empty_password_and_is_finishe
             );
 
             seen(&house, |house| house.cut_after = None);
-            let again = asking(&house).reset(ANA, &NEW, owed).await;
+            let again = noting(&house, &dir).reset(ANA, &NEW, owed).await;
             let after = ana(&house);
             assert!(again.is_ok(), "{what}, cut off after {cut}: {again:?}");
             assert!(
@@ -405,7 +412,7 @@ async fn a_reset_cut_off_at_any_change_opens_to_no_empty_password_and_is_finishe
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
     let mut administrator = Account::named(ANA, "ana", &OLD);
     administrator.administers = true;
@@ -414,8 +421,13 @@ async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
     assert!(told.contains("nothing was changed"), "{told}");
     assert_eq!(ana(&house_of_one), administrator);
 
-    seen(&house_of_one, |house| house.keeps_the_right = true);
     let told = detail(asking(&house_of_one).reset(ANA, &NEW, true).await);
+    assert!(told.contains("nowhere to note"), "{told}");
+    assert_eq!(ana(&house_of_one), administrator);
+
+    seen(&house_of_one, |house| house.keeps_the_right = true);
+    let dir = Scratch::new("jellyfin-kept");
+    let told = detail(noting(&house_of_one, &dir).reset(ANA, &NEW, true).await);
     assert!(told.contains("nothing was changed"), "{told}");
     assert_eq!(ana(&house_of_one), administrator);
 
@@ -437,7 +449,7 @@ async fn what_a_reset_may_not_touch_is_refused_and_left_as_it_was() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_right_that_could_not_be_asked_for_is_told_as_no_answer() {
+async fn a_right_that_could_not_be_asked_for_is_told_as_not_known() {
     let mut administrator = Account::named(ANA, "ana", &OLD);
     administrator.administers = true;
     let house = house(administrator);
@@ -463,10 +475,35 @@ async fn a_right_that_could_not_be_asked_for_is_told_as_no_answer() {
             }
         })
     });
-    assert!(matches!(
-        reader(&fake).reset(ANA, &NEW, true).await,
-        Err(Failure::Unavailable { .. })
-    ));
+    let dir = Scratch::new("jellyfin-no-answer");
+    let client = reader(&fake).resetting_beneath(dir.path());
+    let told = detail(client.reset(ANA, &NEW, true).await);
+    assert!(told.contains("could not be seen"), "{told}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_administrator_whose_reset_was_cut_off_is_kept_off_and_said_until_it_is_run_again() {
+    let mut administrator = Account::named(ANA, "ana", &OLD);
+    administrator.administers = true;
+    let house = house(administrator);
+    let dir = Scratch::new("jellyfin-owed");
+    seen(&house, |house| house.cut_after = Some(3));
+    assert!(noting(&house, &dir).reset(ANA, &NEW, true).await.is_err());
+    seen(&house, |house| house.cut_after = None);
+
+    let heard = Arc::new(lemonfiber_fixtures::heard::Heard::default());
+    let restarted = Arc::new(noting(&house, &dir));
+    let round = Arc::clone(&restarted).giving_back(heard.clone());
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(30), round).await;
+    assert!(ana(&house).off);
+    assert_eq!(heard.said().len(), 1);
+
+    assert!(restarted.reset(ANA, &NEW, false).await.is_ok());
+    let after = ana(&house);
+    assert!(after.administers && after.opens(&NEW) && !after.opens(&OLD));
+
+    Arc::new(asking(&house)).giving_back(heard.clone()).await;
+    assert_eq!(heard.said().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
