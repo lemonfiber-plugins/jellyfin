@@ -6,7 +6,7 @@ use adapter_kit_jellyfin::client::Dialect;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
     Addressee, Answers, BytePath, Declared, Declaring, Failure, Held, LivePath, Locations, Naming,
-    Picture, Ports, Presentation, Question, Statuses, Token, BASE, ITEM, TOKEN,
+    Picture, Ports, Presentation, Question, Statuses, Token, TokenField, BASE, ITEM, TOKEN,
 };
 
 const PORT: u16 = 8096;
@@ -32,6 +32,20 @@ const TRANSCODED_LIVE: &str =
     "Videos/[^/]+/(?:(?:master|live)\\.m3u8|hls/[0-9a-f]{32}/[0-9a-f]{32}[0-9]+\\.(?:ts|mp4))$";
 
 const TOKEN_PARAMETERS: [&str; 2] = ["ApiKey", "api_key"];
+
+const TOKEN_HEADERS: [&str; 2] = ["X-Emby-Token", "X-MediaBrowser-Token"];
+
+/// The headers it reads a token from as one field of a list, `Scheme Token="..."`.
+const TOKEN_FIELDS: [&str; 2] = ["Authorization", "X-Emby-Authorization"];
+
+/// The schemes such a list is read under.
+const TOKEN_SCHEMES: [&str; 2] = ["MediaBrowser", "Emby"];
+
+/// The field of such a list that holds the token.
+const TOKEN_FIELD: &str = "Token";
+
+/// The path answering `200` to a token it accepts and `401` to none or another.
+const KNOWN_AT: &str = "/System/Endpoint";
 
 const ITEM_PARAMETER: &str = "itemId";
 
@@ -77,6 +91,16 @@ fn byte_path(route: &str, exempt: Vec<String>, naming: Vec<Naming>) -> BytePath 
         exempt,
         naming,
     }
+}
+
+fn fields() -> Vec<TokenField> {
+    TOKEN_FIELDS
+        .map(|header| TokenField {
+            header: header.to_owned(),
+            schemes: TOKEN_SCHEMES.map(str::to_owned).to_vec(),
+            field: TOKEN_FIELD.to_owned(),
+        })
+        .to_vec()
 }
 
 fn declared() -> Declared {
@@ -142,9 +166,9 @@ fn declared() -> Declared {
             },
             shape: HEX.to_owned(),
             parameters: TOKEN_PARAMETERS.map(str::to_owned).to_vec(),
-            headers: Vec::new(),
-            fields: Vec::new(),
-            known_at: None,
+            headers: TOKEN_HEADERS.map(str::to_owned).to_vec(),
+            fields: fields(),
+            known_at: Some(KNOWN_AT.to_owned()),
         },
         locations: Locations {
             stream: format!("{BASE}/Videos/{ITEM}/master.m3u8?MediaSourceId={ITEM}&{STREAMED}"),

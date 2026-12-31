@@ -146,6 +146,69 @@ async fn a_rejected_admin_creation_is_refused_and_setup_is_not_finished() {
     assert_eq!(fake.requests().len(), 2);
 }
 
+/// The requests `fake` was asked, each by where it ends.
+fn asked(fake: &Fake) -> Vec<String> {
+    let requests = fake.requests().into_iter();
+    requests
+        .map(|one| {
+            one.url
+                .rsplitn(3, '/')
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_first_run_cut_off_before_its_last_step_is_finished_with_the_same_password() {
+    let password = a_word();
+    let fake = Fake::in_turn(vec![
+        Answer::reply(200, r#"{"Name":"admin"}"#),
+        Answer::reply(403, ""),
+        Answer::reply(200, ADMIN_SIGNED_IN),
+        Answer::reply(204, ""),
+        Answer::reply(204, ""),
+    ]);
+    assert!(jellyfin(&fake)
+        .create_admin("admin", &password)
+        .await
+        .is_ok());
+    assert_eq!(
+        asked(&fake),
+        [
+            "User Startup",
+            "User Startup",
+            "AuthenticateByName Users",
+            "Logout Sessions",
+            "Complete Startup"
+        ]
+    );
+    assert!(fake
+        .requests()
+        .get(2)
+        .and_then(|signing_in| signing_in.body.clone())
+        .is_some_and(|body| body.contains(&password)));
+}
+
+#[tokio::test]
+async fn a_first_account_another_password_opens_is_left_alone_and_said() {
+    for (answer, unauthorised) in [(401, true), (500, false)] {
+        let fake = Fake::in_turn(vec![
+            Answer::reply(200, r#"{"Name":"admin"}"#),
+            Answer::reply(403, ""),
+            Answer::reply(answer, ""),
+        ]);
+        let refused = jellyfin(&fake).create_admin("admin", &a_word()).await;
+        assert!(
+            matches!(&refused, Err(Failure::Refused { detail, .. })
+                if detail.contains("does not open it") == unauthorised),
+            "{refused:?}"
+        );
+        assert_eq!(fake.requests().len(), 3, "nothing was finished");
+    }
+}
+
 #[tokio::test]
 async fn a_rejected_completion_is_refused() {
     let password = a_word();

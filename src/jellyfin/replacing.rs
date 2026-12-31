@@ -253,7 +253,7 @@ async fn opened(jellyfin: &Jellyfin, credential: &Credential) -> Result<Option<O
 
 /// `session` signed out, which takes the device it was opened as out of the devices
 /// Jellyfin shows its administrator. Not being signed out undoes nothing that was done.
-async fn left(jellyfin: &Jellyfin, session: &Opened) {
+pub(super) async fn left(jellyfin: &Jellyfin, session: &Opened) {
     let leaving = Family::carried(
         &jellyfin.request(Method::Post, "/Sessions/Logout", None),
         &session.token,

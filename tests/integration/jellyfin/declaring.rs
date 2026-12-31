@@ -1,7 +1,7 @@
 use lemonfiber_fixtures::http::Fake;
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::{
-    Addressee, Declared, Declaring as _, Held, Presentation, Statuses,
+    Addressee, Declared, Declaring as _, Held, Presentation, Statuses, TokenField,
 };
 
 use super::jellyfin;
@@ -275,11 +275,42 @@ async fn a_bearer_token_of_jellyfins_shape_is_put_in_jellyfins_own_form() {
         })
     );
     assert_eq!(
-        token.map(|token| (token.shape, token.parameters)),
+        token.map(|token| (token.shape, token.parameters, token.headers)),
         Some((
             "^[0-9a-f]{32}$".to_owned(),
-            vec!["ApiKey".to_owned(), "api_key".to_owned()]
+            vec!["ApiKey".to_owned(), "api_key".to_owned()],
+            vec!["X-Emby-Token".to_owned(), "X-MediaBrowser-Token".to_owned()]
         ))
+    );
+}
+
+#[tokio::test]
+async fn every_field_of_a_header_a_token_is_read_from_is_declared() {
+    let token = declared().await.map(|declared| declared.token);
+    let fields = token.as_ref().map(|token| {
+        let named = |field: &TokenField| {
+            (
+                field.header.clone(),
+                field.schemes.join(" "),
+                field.field.clone(),
+            )
+        };
+        token.fields.iter().map(named).collect::<Vec<_>>()
+    });
+    let list = |header: &str| {
+        (
+            header.to_owned(),
+            "MediaBrowser Emby".to_owned(),
+            "Token".to_owned(),
+        )
+    };
+    assert_eq!(
+        fields,
+        Some(vec![list("Authorization"), list("X-Emby-Authorization")])
+    );
+    assert_eq!(
+        token.and_then(|token| token.known_at).as_deref(),
+        Some("/System/Endpoint")
     );
 }
 

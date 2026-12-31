@@ -19,6 +19,7 @@ mod household;
 mod item;
 mod keys;
 mod library;
+mod looking;
 mod metering;
 mod proxies;
 mod recounting;
@@ -83,6 +84,7 @@ pub struct Jellyfin {
     inviting: Option<adapter_kit_jellyfin::inviting::Inviting>,
     replacing: replacing::Replacing,
     rights: Option<adapter_kit_jellyfin::rights::Rights>,
+    covered: std::sync::Mutex<Option<looking::Moment>>,
 }
 
 impl std::ops::Deref for Jellyfin {
@@ -106,6 +108,7 @@ impl Jellyfin {
             inviting: None,
             replacing: replacing::Replacing::default(),
             rights: None,
+            covered: std::sync::Mutex::default(),
         }
     }
 
@@ -153,6 +156,21 @@ impl Jellyfin {
         if let Some(rights) = &self.rights {
             rights.put_right(&self.server, narrator.as_ref()).await;
         }
+    }
+
+    /// When the newest library was made that a look this adapter had begin covers.
+    fn covered(&self) -> Option<looking::Moment> {
+        self.covered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_covered(&self, made: looking::Moment) {
+        *self
+            .covered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(made);
     }
 
     /// The same, reaching Jellyfin's internal TLS port at `at` in place of its own host at

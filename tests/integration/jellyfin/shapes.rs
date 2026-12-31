@@ -23,7 +23,6 @@ async fn an_account_id_shaped_like_a_path_is_refused_before_anything_is_asked() 
     let fake = Fake::silent();
     let client = reader(&fake);
     assert!(refused_unasked(&fake, &client.withdraw(WALKING).await));
-    assert!(refused_unasked(&fake, &client.unclaim(WALKING).await));
     assert!(refused_unasked(
         &fake,
         &client.allow(WALKING, &nothing).await

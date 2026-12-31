@@ -2,7 +2,7 @@ use super::{hers, jellyfin, not_hers, reader, HOUSEHOLD, SIGNED_IN, SIGNED_IN_AS
 use lemonfiber_fixtures::http::{Answer, Fake};
 use lemonfiber_ports::http::Method;
 use lemonfiber_ports::service::Household;
-use lemonfiber_ports::service::{Failure, PasswordChanged, PasswordsChanged, Signed};
+use lemonfiber_ports::service::{Failure, Locks, PasswordChanged, PasswordsChanged, Signed};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -62,49 +62,6 @@ async fn withdrawing_an_invitation_removes_the_account() {
                     .ends_with("/Users/00000000000000000000000000000001")),
         "the account was not asked to be removed: {:?}",
         fake.requests()
-    );
-}
-
-#[tokio::test]
-async fn resetting_a_password_sends_a_flag_and_never_a_password() {
-    let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(204, "")]);
-
-    assert!(reader(&fake)
-        .unclaim("00000000000000000000000000000001")
-        .await
-        .is_ok());
-
-    let body = fake
-        .requests()
-        .into_iter()
-        .find(|asked| {
-            asked.method == Method::Post
-                && asked
-                    .url
-                    .ends_with("/Users/00000000000000000000000000000001/Password")
-        })
-        .and_then(|asked| asked.body)
-        .unwrap_or_default();
-    assert!(
-        body.contains(r#""ResetPassword":true"#),
-        "no reset was asked for at the account's own password: {body:?}"
-    );
-    assert!(
-        !body.to_lowercase().contains("pw") && body.matches(':').count() == 1,
-        "the reset carried more than the flag, so a password could be among it: {body}"
-    );
-}
-
-#[tokio::test]
-async fn a_refused_reset_is_not_reported_as_done() {
-    let fake = Fake::in_turn(vec![Answer::reply(200, SIGNED_IN), Answer::reply(403, "")]);
-
-    assert!(
-        reader(&fake)
-            .unclaim("00000000000000000000000000000001")
-            .await
-            .is_err(),
-        "a refused reset was reported as having happened"
     );
 }
 
@@ -435,66 +392,6 @@ async fn a_sign_in_granted_no_access_is_nobody() {
 }
 
 #[tokio::test]
-async fn a_claim_sets_the_chosen_password_signed_in_as_the_account() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN_AS),
-        Answer::reply(204, ""),
-        Answer::reply(204, ""),
-    ]);
-
-    let claimed = jellyfin(&fake).claim("ana", &hers(), "a-phone-0123").await;
-
-    assert!(matches!(claimed, Ok(true)), "{claimed:?}");
-    let asked = fake.requests();
-    assert_eq!(asked.len(), 3);
-    assert!(asked
-        .first()
-        .and_then(|request| request.body.as_deref())
-        .is_some_and(|body| body.contains(r#""Pw":"""#)));
-    let changing = asked.get(1);
-    assert!(changing.is_some_and(|request| {
-        request
-            .url
-            .ends_with("/Users/a7f3a7f3a7f3a7f3a7f3a7f3a7f3a7f3/Password")
-            && request
-                .body
-                .as_deref()
-                .is_some_and(|body| body == format!(r#"{{"CurrentPw":"","NewPw":"{}"}}"#, hers()))
-            && request
-                .headers
-                .iter()
-                .any(|(name, value)| name == "Authorization" && value.contains(r#"Token="token""#))
-    }));
-    assert!(asked
-        .get(2)
-        .is_some_and(|request| request.url.ends_with("/Sessions/Logout")));
-}
-
-#[tokio::test]
-async fn an_account_that_will_not_sign_in_empty_is_not_claimed() {
-    let fake = Fake::in_turn(vec![Answer::reply(401, "")]);
-
-    assert!(matches!(
-        jellyfin(&fake).claim("ana", &hers(), "a-phone-0123").await,
-        Ok(false)
-    ));
-    assert_eq!(fake.requests().len(), 1);
-}
-
-#[tokio::test]
-async fn a_password_the_server_will_not_take_is_a_failure() {
-    let fake = Fake::in_turn(vec![
-        Answer::reply(200, SIGNED_IN_AS),
-        Answer::reply(400, ""),
-    ]);
-
-    assert!(jellyfin(&fake)
-        .claim("ana", &hers(), "a-phone-0123")
-        .await
-        .is_err());
-}
-
-#[tokio::test]
 async fn no_code_signs_a_member_in_since_jellyfin_holds_its_accounts_itself() {
     let fake = Arc::new(Fake::in_turn(Vec::new()));
     let client = jellyfin(&fake);
@@ -588,4 +485,76 @@ async fn an_account_tells_its_password_only_at_a_release_that_answers_truly_of_i
     ]);
     let held = reader(&silent).household().await.unwrap_or_default();
     assert!(held.len() == 2 && held.iter().all(|one| !one.tells_password));
+}
+
+#[tokio::test]
+async fn what_locks_an_account_is_said_where_the_release_keeps_the_lock_and_the_policy_says_it() {
+    let closed = "Jellyfin.Server.Implementations.Users.InvalidAuthProvider";
+    let after = |wrong| Some(Locks::After { wrong });
+    for (release, policy, locks) in [
+        (
+            "12.4.0",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            after(5),
+        ),
+        (
+            "12.4.0",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": -1 }),
+            Some(Locks::Never),
+        ),
+        (
+            "12.4.0",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 0 }),
+            None,
+        ),
+        ("12.4.0", serde_json::json!({}), None),
+        (
+            "12.4.0",
+            serde_json::json!({
+                "LoginAttemptsBeforeLockout": -1, "AuthenticationProviderId": closed,
+            }),
+            None,
+        ),
+        (
+            "10.11.8",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            after(5),
+        ),
+        (
+            "10.11.9",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            Some(Locks::Unable),
+        ),
+        (
+            "10.11.11",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": -1 }),
+            Some(Locks::Unable),
+        ),
+        (
+            "10.10.7",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            None,
+        ),
+        (
+            "12.4",
+            serde_json::json!({ "LoginAttemptsBeforeLockout": 5 }),
+            None,
+        ),
+    ] {
+        let account = without_a_password(&policy);
+        let fake = Fake::by_path(vec![
+            ("/Users/AuthenticateByName", Answer::reply(200, SIGNED_IN)),
+            (
+                "/System/Info/Public",
+                Answer::reply(200, format!(r#"{{"Version":"{release}"}}"#)),
+            ),
+            ("/Users", Answer::reply(200, format!("[{account}]"))),
+        ]);
+        let held = reader(&fake).household().await.unwrap_or_default();
+        assert_eq!(
+            held.iter().map(|one| one.locks).collect::<Vec<_>>(),
+            [locks],
+            "{release} {policy}"
+        );
+    }
 }

@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/f72605ee9635e13b9a8c7753cd4dac2e9514b293/contract/plugin-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lemonfiber/lemonfiber/40276df1bf7b7b35db7055c8a9e5ca4a3f33619d/contract/plugin-manifest.schema.json
 # Jellyfin, as a first-party lemonfiber plugin (ADR-0041, ADR-0042).
 #
 # Contract: https://github.com/lemonfiber/spec/blob/main/20-architecture/contracts/plugin-manifest.md
@@ -27,8 +27,8 @@ forms       = ["library", "full"]
 id          = "jellyfin"
 name        = "Jellyfin"
 image       = "docker.io/jellyfin/jellyfin"
-digest      = "sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db"
-tag         = "10.11.11"
+digest      = "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
+tag         = "12.4"
 port        = 8095
 bind        = "loopback"
 health      = { kind = "http", path = "/Users/Public", timeout_s = 120 }
@@ -64,7 +64,7 @@ reaches     = ""
 asks_for    = "Nothing beyond this machine. It answers lemonfiber's media.serve and identity.source contracts by calling Jellyfin, beside it, with the key lemonfiber minted for it."
 config_path = "/config"
 listens     = 8080
-speaks      = ["media.serve@1.9", "identity.source@1.3"]
+speaks      = ["media.serve@1.9", "identity.source@1.4"]
 fronts      = "jellyfin"
 provides    = ["media.serve", "identity.source"]
 metrics     = { port = 8080, path = "/metrics", series = ["lemonfiber_jellyfin_streams", "lemonfiber_jellyfin_library_items"] }
