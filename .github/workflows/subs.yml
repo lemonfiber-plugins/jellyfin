@@ -1,0 +1,47 @@
+name: probe-subs
+on:
+  push:
+    branches: ["probe/subs-*"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  subs:
+    name: Bazarr, the ${{ matrix.copy }} copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { copy: new, revision: "5aeb75451f6abce20adb2cfd495f2cb6b70ae9d9" }
+    env:
+      CORE: "7f77f25f667138d4e25648f2072005c98fbbb9bd"
+      BAZARR: ${{ matrix.revision }}
+      COPY: ${{ matrix.copy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - name: The core with its own catalogue, Bazarr at the copy asked for
+        run: |
+          set -euo pipefail
+          git init -q core; git -C core fetch -q --depth 1 https://github.com/lemonfiber/lemonfiber "$CORE"; git -C core checkout -q FETCH_HEAD
+          git -C core submodule update -q --init --depth 1 assets/plugins
+          cd core
+          (cd assets/plugins && python3 ../../../probe/probe/onepin.py bazarr "$BAZARR")
+          grep -A5 -E '^id += "(bazarr|sonarr|radarr)"' assets/plugins/bundle/bundle.toml | grep -E 'id|revision'
+          for one in bazarr sonarr radarr; do echo "$one $(grep -hE '"(subtitles.fetch|library.curate)@1' -r "assets/plugins/bundle/plugins/$one/plugin.toml" | head -3 | tr '\n' ' ')"; done
+          cargo build --locked -p lemonfiber
+          sudo apt-get install -y -q ffmpeg >/dev/null
+      - name: Fetched, named and forgotten
+        run: python3 -u probe/probe/subs.py "$PWD/core/target/debug/lemonfiber" "the $COPY copy, $BAZARR"
+      - name: What the services said
+        if: always()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'
+          for one in bazarr bazarr-adapter; do echo "== $one"; docker logs --tail 60 "lemonfiber-$one-1" 2>&1 | cut -c1-260 || true; done
